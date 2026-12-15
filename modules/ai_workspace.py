@@ -83,6 +83,20 @@ class AIWorkspace(ttk.Frame):
         ttk.Progressbar(actions, variable=self.progress, maximum=100).pack(side="left", fill="x", expand=True, padx=12)
         ttk.Label(self, textvariable=self.status, wraplength=1050).pack(anchor="w")
 
+        live = ttk.LabelFrame(self, text="Live processing", padding=8)
+        live.pack(fill="x", pady=(6, 4))
+        self.current_file = tk.StringVar(value="Waiting to start")
+        self.processing_counts = tk.StringVar(value="0 / 0 files extracted • 0 AI segments reviewed")
+        ttk.Label(live, textvariable=self.current_file, wraplength=1050).pack(anchor="w")
+        ttk.Label(live, textvariable=self.processing_counts).pack(anchor="w", pady=(3, 4))
+        log_frame = ttk.Frame(live)
+        log_frame.pack(fill="x")
+        self.activity = tk.Text(log_frame, height=5, wrap="none", state="disabled", font=("Consolas", 9))
+        log_scroll = ttk.Scrollbar(log_frame, orient="vertical", command=self.activity.yview)
+        self.activity.configure(yscrollcommand=log_scroll.set)
+        self.activity.pack(side="left", fill="x", expand=True)
+        log_scroll.pack(side="right", fill="y")
+
         ttk.Label(self, text="Generated report and AI reasoning", font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(10, 4))
         self.output = tk.Text(self, wrap="word", font=("Consolas", 10), height=16)
         self.output.pack(fill="both", expand=True)
@@ -109,6 +123,11 @@ class AIWorkspace(ttk.Frame):
             return
         self.run_button.configure(state="disabled")
         self.progress.set(0)
+        self.current_file.set("Preparing document list…")
+        self.processing_counts.set("0 / 0 files extracted • 0 AI segments reviewed")
+        self.activity.configure(state="normal")
+        self.activity.delete("1.0", "end")
+        self.activity.configure(state="disabled")
         self.status.set("Starting local document extraction…")
         title = self.selected_report.get() if self.selected_report.get() in PRESETS else "Custom AI report"
         threading.Thread(target=self._worker, args=(folder, instruction, title), daemon=True).start()
@@ -138,8 +157,17 @@ class AIWorkspace(ttk.Frame):
 
     def _worker(self, folder, instruction, title):
         try:
+            self._set_progress(1, "Loading bundled offline AI model…")
+            self._log_activity("Loading bundled offline AI model")
             engine = OfflineAI(n_ctx=8192)
-            docs = list(iter_folder_documents(folder))
+
+            def extraction_progress(index, total, relative):
+                percent = 2 + 18 * index / max(total, 1)
+                self._set_progress(percent, f"Extracting file {index}/{total}: {relative}")
+                self._set_live_file(f"EXTRACTING  {relative}", f"{index} / {total} files extracted • AI analysis not started")
+                self._log_activity(f"EXTRACT {index}/{total}  {relative}")
+
+            docs = list(iter_folder_documents(folder, progress=extraction_progress))
             if not docs:
                 raise ValueError("No supported files were found. Supported: DOCX, XLSX, XLSM, PPTX, PDF, XML and text/config formats.")
             summaries = []
@@ -149,12 +177,16 @@ class AIWorkspace(ttk.Frame):
             for doc in docs:
                 if doc["error"]:
                     errors.append(f"{doc['path']}: {doc['error']}")
+                    self._log_activity(f"SKIPPED  {doc['path']} — {doc['error']}")
                     continue
                 pieces = self._split_text(doc["text"])
                 for part_no, piece in enumerate(pieces, 1):
                     completed += 1
-                    self._set_progress(5 + 65 * completed / max(total_chunks, 1),
-                                       f"AI analyzing {doc['path']} (part {part_no}/{len(pieces)})")
+                    self._set_progress(20 + 55 * completed / max(total_chunks, 1),
+                                       f"AI analysis {completed}/{total_chunks}: {doc['path']} (segment {part_no}/{len(pieces)})")
+                    self._set_live_file(f"AI ANALYZING  {doc['path']}  (segment {part_no}/{len(pieces)})",
+                                        f"{len(docs)} files extracted • {completed}/{total_chunks} AI segments reviewed")
+                    self._log_activity(f"AI {completed}/{total_chunks}  {doc['path']}  segment {part_no}/{len(pieces)}")
                     prompt = (
                         f"Extract a concise, faithful evidence summary from this document segment. "
                         f"Preserve process steps, roles, systems, decisions, exceptions, prerequisites and important constraints. "
@@ -211,9 +243,23 @@ class AIWorkspace(ttk.Frame):
     def _set_progress(self, value, message):
         self.after(0, lambda v=value, m=message: (self.progress.set(v), self.status.set(m)))
 
+    def _set_live_file(self, current, counts):
+        self.after(0, lambda c=current, n=counts: (self.current_file.set(c), self.processing_counts.set(n)))
+
+    def _log_activity(self, message):
+        def append():
+            self.activity.configure(state="normal")
+            self.activity.insert("end", message + "\n")
+            self.activity.see("end")
+            self.activity.configure(state="disabled")
+        self.after(0, append)
+
     def _complete(self, answer, count, errors, title):
         self.output.delete("1.0", "end")
         self.output.insert("1.0", answer)
+        self.current_file.set("COMPLETE — report generated")
+        self.processing_counts.set(f"{count} files processed • {errors} extraction issues • AI reasoning complete")
+        self._log_activity(f"COMPLETE  {count} files processed; {errors} extraction issues")
         self.progress.set(100)
         self.status.set(f"Completed: analyzed {count} files; {errors} extraction issues. Choose where to save the report.")
         self.run_button.configure(state="normal")
