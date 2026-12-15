@@ -166,7 +166,7 @@ class AnalyzerApp(tk.Tk):
         if chosen:
             self.source_var.set(chosen)
             if not self.output_var.get():
-                self.output_var.set(str(Path(chosen) / "IT_Procedure_Analyzer_Output"))
+                self.output_var.set(str(Path(chosen).resolve().parent / (Path(chosen).name + "_IT_Procedure_Analyzer_Output")))
 
     def _choose_output(self):
         chosen = filedialog.askdirectory(title="Select where sanitized copies and reports will be saved")
@@ -175,7 +175,7 @@ class AnalyzerApp(tk.Tk):
 
     def _start_scan(self):
         source = Path(self.source_var.get()).expanduser()
-        output = Path(self.output_var.get()).expanduser()
+        output_text = self.output_var.get().strip()\n        if not output_text:\n            messagebox.showerror("Output folder required", "Choose an output folder.")\n            return\n        output = Path(output_text).expanduser()
         if not source.is_dir():
             messagebox.showerror("Source folder required", "Choose an existing source folder first.")
             return
@@ -205,7 +205,7 @@ class AnalyzerApp(tk.Tk):
             result = scan_folder(source, output / "sanitized", output / "reports")
             self.after(0, lambda: self._scan_complete(result))
         except Exception as exc:
-            self.after(0, lambda: self._scan_failed(type(exc).__name__))
+            error_name = type(exc).__name__\n            self.after(0, lambda error=error_name: self._scan_failed(error))
 
     def _scan_complete(self, result):
         self.last_result = result
