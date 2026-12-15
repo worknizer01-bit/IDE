@@ -27,8 +27,8 @@ jobs:
       - name: Install application and packaging dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pyinstaller
+          pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+          pip install pyinstaller huggingface_hub
 
       - name: Run synthetic-data smoke test
         run: |
@@ -36,13 +36,21 @@ jobs:
           python make_test_files.py
           python main.py
 
-      - name: Build Windows executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name IT-Procedure-Scanner gui.py
+      - name: Download bundled offline AI model
+        run: |
+          python -c "from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='Qwen/Qwen3-4B-GGUF', filename='Qwen3-4B-Q4_K_M.gguf', local_dir='models')"
 
-      - name: Upload Windows executable
+      - name: Build portable Windows application
+        run: pyinstaller --noconfirm --clean --onedir --windowed --name IT-Procedure-Scanner --add-data "models;models" gui.py
+
+      - name: Package portable application with model
+        shell: pwsh
+        run: Compress-Archive -Path dist/IT-Procedure-Scanner/* -DestinationPath dist/IT-Procedure-Scanner-Offline-AI.zip -CompressionLevel NoCompression
+
+      - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
-          name: IT-Procedure-Scanner-Windows
-          path: dist/IT-Procedure-Scanner.exe
+          name: IT-Procedure-Scanner-Offline-AI-Windows
+          path: dist/IT-Procedure-Scanner-Offline-AI.zip
           if-no-files-found: error
           retention-days: 14
