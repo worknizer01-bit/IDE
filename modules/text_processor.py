@@ -1,6 +1,5 @@
 from pathlib import Path
-import shutil
-from .credential_scanner import sanitize_text
+from .credential_scanner import sanitize_text, find_candidates
 
 TEXT_EXTENSIONS = {
     ".xml", ".txt", ".csv", ".tsv", ".json", ".yaml", ".yml",
@@ -13,7 +12,6 @@ TEXT_EXTENSIONS = {
 
 def process_text_file(source: Path, destination: Path):
     raw = source.read_bytes()
-    # Try common encodings while retaining a safe failure for binary/unknown files.
     encoding = "utf-8"
     try:
         content = raw.decode("utf-8-sig")
@@ -28,7 +26,13 @@ def process_text_file(source: Path, destination: Path):
     for line_number, line in enumerate(content.splitlines(keepends=True), 1):
         cleaned, categories = sanitize_text(line)
         if categories:
-            findings.append({"location": f"line {line_number}", "categories": categories})
+            for candidate in find_candidates(line):
+                findings.append({
+                    "location": f"line {line_number}",
+                    "candidate_location": f"line {line_number}, characters {candidate['start'] + 1}-{candidate['end']}",
+                    "candidate_credential": candidate["candidate"],
+                    "categories": categories,
+                })
         cleaned_lines.append(cleaned)
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text("".join(cleaned_lines), encoding=encoding)
