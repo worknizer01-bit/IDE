@@ -164,7 +164,7 @@ class AIWorkspace(ttk.Frame):
             def extraction_progress(index, total, relative):
                 percent = 2 + 18 * index / max(total, 1)
                 self._set_progress(percent, f"Extracting file {index}/{total}: {relative}")
-                self._set_live_file(f"EXTRACTING  {relative}", f"{index} / {total} files extracted • AI analysis not started")
+                self._set_live_file(f"EXTRACTING  {relative}", f"Extraction file {index} / {total} • AI analysis not started")
                 self._log_activity(f"EXTRACT {index}/{total}  {relative}")
 
             docs = list(iter_folder_documents(folder, progress=extraction_progress))
@@ -267,6 +267,8 @@ class AIWorkspace(ttk.Frame):
 
     def _failed(self, error):
         self.run_button.configure(state="normal")
+        self.current_file.set("FAILED — see error message")
+        self._log_activity("FAILED  " + error)
         self.status.set("Report generation failed. No report was saved.")
         messagebox.showerror("Offline AI Reporter failed", error)
 
