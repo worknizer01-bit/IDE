@@ -81,11 +81,17 @@ def scan_text(value):
     for match in ASSIGNMENT_RE.finditer(value):
         if _looks_like_credential_value(match.group("value")):
             categories.add("credential_value")
-    token_pattern = r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+=:;,.?~-]{12,128}(?![A-Za-z0-9])"
-    for token in re.findall(token_pattern, value):
-        if not re.search(r"(?i)^CVE-\d{4}-\d+$", token) and _looks_like_credential_value(token):
-            categories.add("complex_secret_candidate_review")
-            break
+    # Only inspect standalone mixed-character strings. Do not score fragments
+    # spanning words, hyphenated labels, CVE identifiers, or ordinary filenames.
+    token_pattern = r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+=:;,.?~]{12,128}(?![A-Za-z0-9])"
+    for match in re.finditer(token_pattern, value):
+        token = match.group()
+        if re.search(r"(?i)CVE[-_]?\d{4}[-_]\d+", value):
+            continue
+        if re.search(r"[A-Za-z]", token) and re.search(r"\d", token) and re.search(r"[^A-Za-z0-9]", token):
+            if _looks_like_credential_value(token):
+                categories.add("complex_secret_candidate_review")
+                break
     return sorted(categories)
 
 def find_candidates(value):
@@ -109,10 +115,12 @@ def find_candidates(value):
     for category, pattern in KNOWN_PATTERNS.items():
         for match in pattern.finditer(value):
             add(*match.span(), category)
-    token_pattern = r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+=:;,.?~-]{12,128}(?![A-Za-z0-9])"
+    token_pattern = r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+=:;,.?~]{12,128}(?![A-Za-z0-9])"
     for match in re.finditer(token_pattern, value):
         token = match.group()
-        if not re.search(r"(?i)^CVE-\d{4}-\d+$", token) and _looks_like_credential_value(token):
+        if re.search(r"(?i)CVE[-_]?\d{4}[-_]\d+", value):
+            continue
+        if re.search(r"[A-Za-z]", token) and re.search(r"\d", token) and re.search(r"[^A-Za-z0-9]", token) and _looks_like_credential_value(token):
             add(*match.span(), "complex_secret_candidate_review")
     return sorted(candidates, key=lambda item: (item["start"], item["end"]))
 
