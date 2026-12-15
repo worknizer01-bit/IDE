@@ -4,15 +4,15 @@ A local Windows desktop utility that recursively scans IT procedure documentatio
 
 ## Desktop application
 
-The app has an Overview & Scan dashboard, a Findings table, and Scan History. It uses Python's built-in Tkinter UI, so no separate UI framework is required.
+The app has an Overview & Scan dashboard, a Findings table, Scan History, and an Offline AI Tasks workspace. It uses Python's built-in Tkinter UI, so no separate UI framework is required.
 
 ### Build a Windows executable with GitHub Actions
 
 1. Open the repository's **Actions** tab.
 2. Select **Build Windows desktop app**.
 3. Select **Run workflow** and confirm.
-4. When the workflow finishes, open its run and download the **IT-Procedure-Scanner-Windows** artifact.
-5. Extract the downloaded ZIP. Run `IT-Procedure-Scanner.exe` from the extracted folder.
+4. When the workflow finishes, open its run and download the **IT-Procedure-Scanner-Offline-AI-Windows** artifact. This ZIP contains the application and the Qwen3-4B Q4_K_M model.
+5. Extract the downloaded ZIP. Run `IT-Procedure-Scanner.exe` from the extracted folder. Keep the complete extracted folder together; the model is bundled in `models/`.
 
 The executable is built on a Windows runner. Do not try to package a Windows executable from the Linux Codespaces environment.
 
@@ -58,3 +58,20 @@ Legacy binary Office formats (`.doc`, `.xls`, `.ppt`), macro-enabled PowerPoint,
 The CSV now includes `candidate_location` and `candidate_credential` columns. The latter contains the detected value in plain text: treat the report as highly sensitive, store it in an access-controlled folder, and do not share it casually. Candidate locations are reported as paragraph/cell/page/line plus character offsets where available.
 
 Review every sanitized output before downstream use.
+
+
+## Offline AI workspace
+
+The **Offline AI Tasks** tab uses a bundled Qwen3-4B Q4_K_M GGUF model through llama.cpp CPU inference. It is intended for 16 GB RAM systems without a dedicated GPU. First model initialization and generation may take time.
+
+Built-in tasks include:
+- IT procedure mind maps (Mermaid output)
+- Communication and responsibility matrices
+- SOP / procedure summaries
+- Process inventories
+- Access and responsibility matrices
+- Custom natural-language tasks
+
+The model runs locally; document text is not sent to an API. The application extracts supported documents locally and passes extracted text to the local model. Large collections are bounded to a text budget, so select a focused folder for each task. Image-only PDFs, OCR, embedded objects, and some legacy formats require separate handling.
+
+The model is distributed under the model publisher's license. Review the Qwen model card and applicable license before organizational deployment. Generated content is a draft: validate every process, owner, escalation, and technical detail before operational use. Never use AI-generated output as proof that documents are free of credentials.
