@@ -7,9 +7,9 @@ from collections import Counter
 # entire paragraphs, so the procedure text remains readable.
 LABELS = {
     "password": r"(?:pass(?:word|wd)?|pwd|passphrase|passcode)",
-    "credential": r"(?:cred(?:ential|ntial)s?|login\s*details?|logon\s*details?)",
+    "credential": r"(?:cred(?:ential|ntial)?s?\.?|login\s*details?|logon\s*details?)",
     "api_key": r"(?:api\s*key|access\s*key|secret\s*key|subscription\s*key)",
-    "client_secret": r"(?:client\s*secret|app(?:lication)?\s*secret)",
+    "client_secret": r"(?:client\s*secret|app(?:lication)?\s*secret|shared\s*secret|secrets?)",
     "token": r"(?:access\s*token|refresh\s*token|auth(?:entication|orization)?\s*token|bearer\s*token)",
     "private_key": r"(?:private\s*key|ssh\s*key|certificate\s*private\s*key)",
     "connection_string": r"(?:connection\s*string|conn\s*str)",
