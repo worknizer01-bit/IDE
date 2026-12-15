@@ -43,14 +43,13 @@ jobs:
       - name: Build portable Windows application
         run: pyinstaller --noconfirm --clean --onedir --windowed --name IT-Procedure-Scanner --collect-all llama_cpp --add-data "models;models" gui.py
 
-      - name: Package portable application with model
-        shell: pwsh
-        run: Compress-Archive -Path dist/IT-Procedure-Scanner/* -DestinationPath dist/IT-Procedure-Scanner-Offline-AI.zip -CompressionLevel NoCompression
-
-      - name: Upload portable package
+      # upload-artifact creates the downloadable ZIP itself. Avoid Compress-Archive:
+      # very large GGUF files can exceed PowerShell's in-memory stream limit.
+      - name: Upload portable package with bundled model
         uses: actions/upload-artifact@v4
         with:
           name: IT-Procedure-Scanner-Offline-AI-Windows
-          path: dist/IT-Procedure-Scanner-Offline-AI.zip
+          path: dist/IT-Procedure-Scanner/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14
