@@ -1,12 +1,16 @@
 """Offline AI Reporter: suggested reports and custom prompts, with staged context-safe reasoning."""
 import html
 import json
+import os
+import ctypes
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 from .document_tasks import iter_folder_documents
 from .offline_ai import OfflineAI, MODEL_FILENAME
+
+CUSTOM_TASK_LABEL = "Custom task — write your own prompt"
 
 PRESETS = {
     "IT documentation mind map": "Create a hierarchical mind map of the IT procedures. Return valid Mermaid mindmap syntax in a fenced mermaid block. Group departments, systems, processes, roles, prerequisites, steps, exceptions and dependencies. Use only source-supported facts.",
@@ -43,6 +47,7 @@ class AIWorkspace(ttk.Frame):
         super().__init__(parent, padding=18)
         self.folder = tk.StringVar()
         self.output_folder = tk.StringVar(value=str(Path.home() / "Offline AI Reporter Output"))
+        self.output_format = tk.StringVar(value="Interactive HTML webpage")
         self.selected_report = tk.StringVar(value="IT documentation mind map")
         self.status = tk.StringVar(value=f"Offline model: models/{MODEL_FILENAME} • Ready")
         self.progress = tk.DoubleVar(value=0)
@@ -63,6 +68,9 @@ class AIWorkspace(ttk.Frame):
         ttk.Label(output_row, text="Report output folder").pack(side="left")
         ttk.Entry(output_row, textvariable=self.output_folder).pack(side="left", fill="x", expand=True, padx=8)
         ttk.Button(output_row, text="Browse…", command=self._browse_output).pack(side="left")
+        ttk.Label(output_row, text="  Format").pack(side="left", padx=(12, 0))
+        ttk.Combobox(output_row, textvariable=self.output_format, state="readonly", width=25,
+                     values=("Interactive HTML webpage", "Markdown document", "Plain text")).pack(side="left", padx=(6, 0))
 
         split = ttk.Panedwindow(self, orient="horizontal")
         split.pack(fill="x", expand=False, pady=(0, 10))
@@ -74,11 +82,12 @@ class AIWorkspace(ttk.Frame):
         self.report_list = tk.Listbox(suggested, height=9, exportselection=False, font=("Segoe UI", 10))
         for name in PRESETS:
             self.report_list.insert("end", name)
+        self.report_list.insert("end", CUSTOM_TASK_LABEL)
         self.report_list.pack(fill="both", expand=True)
         self.report_list.selection_set(0)
         self.report_list.bind("<<ListboxSelect>>", self._select_report)
 
-        ttk.Label(custom, text="Select a suggested report or write your own task. You can edit the suggested instructions.").pack(anchor="w")
+        ttk.Label(custom, text="Custom task / prompt — write any instruction here, or select a suggested report and edit it.").pack(anchor="w")
         self.instruction = tk.Text(custom, height=9, wrap="word")
         self.instruction.pack(fill="both", expand=True, pady=(6, 0))
         self.instruction.insert("1.0", PRESETS[self.selected_report.get()])
@@ -114,6 +123,11 @@ class AIWorkspace(ttk.Frame):
             return
         name = self.report_list.get(selection[0])
         self.selected_report.set(name)
+        if name == CUSTOM_TASK_LABEL:
+            self.instruction.delete("1.0", "end")
+            self.instruction.insert("1.0", "Describe the report or deliverable you want. Specify the audience, structure, level of detail, and desired output.")
+            self.status.set("Custom task selected. Write or edit your prompt, then generate the report.")
+            return
         self.instruction.delete("1.0", "end")
         self.instruction.insert("1.0", PRESETS[name])
 
@@ -168,7 +182,14 @@ class AIWorkspace(ttk.Frame):
         return chunks or ["(No extractable text)"]
 
     def _worker(self, folder, instruction, title):
+        keep_awake = False
         try:
+            # Keep Windows awake while the worker runs, but allow the display to turn off.
+            if os.name == "nt":
+                flags = 0x80000000 | 0x00000001  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+                keep_awake = bool(ctypes.windll.kernel32.SetThreadExecutionState(flags))
+                if keep_awake:
+                    self._log_activity("POWER  Windows sleep prevented while report processing runs; display may turn off.")
             self._set_progress(1, "Loading bundled offline AI model…")
             self._log_activity("Loading bundled offline AI model")
             engine = OfflineAI(n_ctx=8192)
@@ -251,6 +272,12 @@ class AIWorkspace(ttk.Frame):
         except Exception as exc:
             message = f"{type(exc).__name__}: {exc}"
             self.after(0, lambda msg=message: self._failed(msg))
+        finally:
+            if keep_awake and os.name == "nt":
+                try:
+                    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)  # ES_CONTINUOUS: release request
+                except Exception:
+                    pass
 
     def _set_progress(self, value, message):
         self.after(0, lambda v=value, m=message: (self.progress.set(v), self.status.set(m)))
@@ -292,12 +319,19 @@ class AIWorkspace(ttk.Frame):
             messagebox.showerror("Output folder unavailable", f"Cannot create or access the selected output folder:\\n{exc}")
             return
         safe_name = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in title).strip() or "AI report"
+        format_name = self.output_format.get()
+        extensions = {
+            "Interactive HTML webpage": (".html", [("Interactive HTML webpage", "*.html")]),
+            "Markdown document": (".md", [("Markdown document", "*.md")]),
+            "Plain text": (".txt", [("Plain text", "*.txt")]),
+        }
+        default_ext, selected_types = extensions.get(format_name, extensions["Interactive HTML webpage"])
         path = filedialog.asksaveasfilename(
             title="Save AI report",
             initialdir=str(output_dir),
-            initialfile=safe_name + ".html",
-            defaultextension=".html",
-            filetypes=[("Interactive HTML webpage", "*.html"), ("Markdown report", "*.md"), ("Text report", "*.txt")],
+            initialfile=safe_name + default_ext,
+            defaultextension=default_ext,
+            filetypes=selected_types + [("All files", "*.*")],
         )
         if not path:
             self.status.set("Report generated and displayed; saving was cancelled.")
