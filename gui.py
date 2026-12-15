@@ -144,6 +144,7 @@ class AnalyzerApp(tk.Tk):
             text=(
                 "• Supported files: .xlsx, .xlsm, .docx, .pptx, .pdf, XML and common text/config files. Nested subfolders are included.\\n"
                 "• Original documents are never changed; sanitized copies are written to the output folder.\\n"
+                "• The audit report contains detected candidate values in plain text. Restrict access and protect it as sensitive data.\\n"
                 "• NO_PATTERN_MATCH is not a clean bill of health. REVIEW_REQUIRED needs a human check; UNSCANNED_ERROR means the file was not inspected.\\n"
                 "• PDF image-only pages, embedded objects, OCR, and legacy Office files are not covered. Review every output before use."
             ),
@@ -156,10 +157,16 @@ class AnalyzerApp(tk.Tk):
         top.pack(fill="x", pady=(0, 10))
         ttk.Label(top, text="Scan results", font=("Segoe UI", 15, "bold")).pack(side="left")
         ttk.Button(top, text="Refresh", command=self._refresh_findings).pack(side="right")
-        columns = ("file", "location", "categories", "status")
+        columns = ("file", "candidate_location", "candidate_credential", "categories", "status")
         self.findings_tree = ttk.Treeview(self.findings_tab, columns=columns, show="headings")
-        headings = {"file": "FILE", "location": "LOCATION", "categories": "CATEGORY", "status": "STATUS"}
-        widths = {"file": 260, "location": 300, "categories": 190, "status": 150}
+        headings = {
+            "file": "FILE",
+            "candidate_location": "EXACT CANDIDATE LOCATION",
+            "candidate_credential": "CANDIDATE CREDENTIAL",
+            "categories": "CATEGORY",
+            "status": "STATUS",
+        }
+        widths = {"file": 260, "candidate_location": 260, "candidate_credential": 260, "categories": 190, "status": 150}
         for column in columns:
             self.findings_tree.heading(column, text=headings[column])
             self.findings_tree.column(column, width=widths[column], anchor="w")
@@ -277,7 +284,10 @@ class AnalyzerApp(tk.Tk):
             self.findings_tree.delete(item)
         if self.last_result:
             for row in self.last_result["rows"]:
-                self.findings_tree.insert("", "end", values=(row["file"], row["location"], row["categories"], row["status"]))
+                self.findings_tree.insert("", "end", values=(
+                    row["file"], row.get("candidate_location", row.get("location", "")),
+                    row.get("candidate_credential", ""), row["categories"], row["status"],
+                ))
 
     def _load_history(self):
         for item in self.history_tree.get_children():
