@@ -7,7 +7,8 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
-from .document_tasks import iter_folder_documents
+from .document_tasks import SUPPORTED, extract_file
+from .credential_scanner import sanitize_text
 from .offline_ai import OfflineAI, MODEL_FILENAME
 
 CUSTOM_TASK_LABEL = "Custom task — write your own prompt"
@@ -51,6 +52,8 @@ class AIWorkspace(ttk.Frame):
         self.selected_report = tk.StringVar(value="IT documentation mind map")
         self.status = tk.StringVar(value=f"Offline model: models/{MODEL_FILENAME} • Ready")
         self.progress = tk.DoubleVar(value=0)
+        self.stop_event = threading.Event()
+        self.worker_thread = None
         self._build()
 
     def _build(self):
@@ -70,24 +73,23 @@ class AIWorkspace(ttk.Frame):
         ttk.Button(output_row, text="Browse…", command=self._browse_output).pack(side="left")
         ttk.Label(output_row, text="  Format").pack(side="left", padx=(12, 0))
         ttk.Combobox(output_row, textvariable=self.output_format, state="readonly", width=25,
-                     values=("Interactive HTML webpage", "Markdown document", "Plain text")).pack(side="left", padx=(6, 0))
+                     values=("Interactive HTML webpage", "HTML webpage", "Markdown document", "Plain text")).pack(side="left", padx=(6, 0))
 
         split = ttk.Panedwindow(self, orient="horizontal")
         split.pack(fill="x", expand=False, pady=(0, 10))
         suggested = ttk.LabelFrame(split, text="Suggested AI reports", padding=10)
-        custom = ttk.LabelFrame(split, text="Custom report instructions", padding=10)
+        custom = ttk.LabelFrame(split, text="Custom AI task", padding=10)
         split.add(suggested, weight=1)
         split.add(custom, weight=2)
 
         self.report_list = tk.Listbox(suggested, height=9, exportselection=False, font=("Segoe UI", 10))
         for name in PRESETS:
             self.report_list.insert("end", name)
-        self.report_list.insert("end", CUSTOM_TASK_LABEL)
         self.report_list.pack(fill="both", expand=True)
         self.report_list.selection_set(0)
         self.report_list.bind("<<ListboxSelect>>", self._select_report)
 
-        ttk.Label(custom, text="Custom task / prompt — write any instruction here, or select a suggested report and edit it.").pack(anchor="w")
+        ttk.Label(custom, text="Write your own task prompt. Selecting a suggested report loads its editable starting instructions here.").pack(anchor="w")
         self.instruction = tk.Text(custom, height=9, wrap="word")
         self.instruction.pack(fill="both", expand=True, pady=(6, 0))
         self.instruction.insert("1.0", PRESETS[self.selected_report.get()])
@@ -96,6 +98,8 @@ class AIWorkspace(ttk.Frame):
         actions.pack(fill="x", pady=8)
         self.run_button = ttk.Button(actions, text="Generate report and AI-review", command=self._run)
         self.run_button.pack(side="left")
+        self.stop_button = ttk.Button(actions, text="Stop & finalize partial report", command=self._stop, state="disabled")
+        self.stop_button.pack(side="left", padx=(8, 0))
         ttk.Progressbar(actions, variable=self.progress, maximum=100).pack(side="left", fill="x", expand=True, padx=12)
         ttk.Label(self, textvariable=self.status, wraplength=1050).pack(anchor="w")
 
@@ -147,7 +151,9 @@ class AIWorkspace(ttk.Frame):
         if not folder.is_dir() or not instruction:
             messagebox.showerror("Missing information", "Select a valid documentation folder and enter report instructions.")
             return
+        self.stop_event.clear()
         self.run_button.configure(state="disabled")
+        self.stop_button.configure(state="normal")
         self.progress.set(0)
         self.current_file.set("Preparing document list…")
         self.processing_counts.set("0 / 0 files extracted • 0 AI segments reviewed")
@@ -158,7 +164,8 @@ class AIWorkspace(ttk.Frame):
         self.output.insert("end", "Preparing local document extraction…\\n")
         self.status.set("Starting local document extraction…")
         title = self.selected_report.get() if self.selected_report.get() in PRESETS else "Custom AI report"
-        threading.Thread(target=self._worker, args=(folder, instruction, title), daemon=True).start()
+        self.worker_thread = threading.Thread(target=self._worker, args=(folder, instruction, title), daemon=True)
+        self.worker_thread.start()
 
     @staticmethod
     def _split_text(text, limit=2600):
@@ -183,103 +190,128 @@ class AIWorkspace(ttk.Frame):
             chunks.append(current)
         return chunks or ["(No extractable text)"]
 
+    def _stop(self):
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.stop_event.set()
+            self.stop_button.configure(state="disabled")
+            self.status.set("Stop requested — finishing the current AI segment, then generating a report from completed evidence…")
+            self._log_activity("STOP REQUESTED  No new files/segments will be started; completed evidence will be finalized.")
+
     def _worker(self, folder, instruction, title):
         keep_awake = False
+        summaries, errors = [], []
+        processed_files = 0
+        was_stopped = False
         try:
-            # Keep Windows awake while the worker runs, but allow the display to turn off.
+            # Prevent Windows system sleep while this worker is active; display may still turn off.
             if os.name == "nt":
-                flags = 0x80000000 | 0x00000001  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+                flags = 0x80000000 | 0x00000001
                 keep_awake = bool(ctypes.windll.kernel32.SetThreadExecutionState(flags))
                 if keep_awake:
-                    self._log_activity("POWER  Windows sleep prevented while report processing runs; display may turn off.")
+                    self._log_activity("POWER  Windows sleep is being prevented while processing; display may turn off.")
             self._set_progress(1, "Loading bundled offline AI model…")
             self._log_activity("Loading bundled offline AI model")
             engine = OfflineAI(n_ctx=8192)
 
-            def extraction_progress(index, total, relative):
-                percent = 2 + 18 * index / max(total, 1)
-                self._set_progress(percent, f"Extracting file {index}/{total}: {relative}")
-                self._set_live_file(f"EXTRACTING  {relative}", f"Extraction file {index} / {total} • AI analysis not started")
-                self._log_activity(f"EXTRACT {index}/{total}  {relative}")
-
-            docs = list(iter_folder_documents(folder, progress=extraction_progress))
-            if not docs:
+            files = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED)
+            total_files = len(files)
+            if not files:
                 raise ValueError("No supported files were found. Supported: DOCX, XLSX, XLSM, PPTX, PDF, XML and text/config formats.")
-            summaries = []
-            errors = []
-            total_chunks = sum(len(self._split_text(d["text"])) for d in docs if d["text"])
-            completed = 0
-            for doc in docs:
-                if doc["error"]:
-                    errors.append(f"{doc['path']}: {doc['error']}")
-                    self._log_activity(f"SKIPPED  {doc['path']} — {doc['error']}")
+            total_chunks = 0
+            completed_chunks = 0
+
+            for file_index, path in enumerate(files, 1):
+                if self.stop_event.is_set():
+                    was_stopped = True
+                    break
+                relative = str(path.relative_to(folder))
+                self._set_live_file(f"EXTRACTING  {relative}", f"{processed_files}/{total_files} files completed • {completed_chunks} AI segments reviewed")
+                self._set_progress(2 + 18 * file_index / max(total_files, 1), f"Extracting file {file_index}/{total_files}: {relative}")
+                self._log_activity(f"EXTRACT {file_index}/{total_files}  {relative}")
+                try:
+                    extracted = extract_file(path)
+                    masked, _ = sanitize_text(extracted)
+                    if not masked.strip():
+                        errors.append(f"{relative}: No extractable text")
+                        continue
+                except Exception as exc:
+                    errors.append(f"{relative}: {type(exc).__name__}: {exc}")
+                    self._log_activity(f"SKIPPED  {relative} — {type(exc).__name__}: {exc}")
                     continue
-                pieces = self._split_text(doc["text"])
+
+                pieces = self._split_text(masked)
+                total_chunks += len(pieces)
+                file_had_summary = False
                 for part_no, piece in enumerate(pieces, 1):
-                    completed += 1
-                    self._set_progress(20 + 55 * completed / max(total_chunks, 1),
-                                       f"AI analysis {completed}/{total_chunks}: {doc['path']} (segment {part_no}/{len(pieces)})")
-                    self._set_live_file(f"AI ANALYZING  {doc['path']}  (segment {part_no}/{len(pieces)})",
-                                        f"{len(docs)} files extracted • {completed}/{total_chunks} AI segments reviewed")
-                    self._log_activity(f"AI {completed}/{total_chunks}  {doc['path']}  segment {part_no}/{len(pieces)}")
+                    if self.stop_event.is_set():
+                        was_stopped = True
+                        break
+                    completed_chunks += 1
+                    self._set_progress(20 + 55 * min(completed_chunks / max(total_chunks, completed_chunks), 1),
+                                       f"AI analysis: {relative} (segment {part_no}/{len(pieces)})")
+                    self._set_live_file(f"AI ANALYZING  {relative} (segment {part_no}/{len(pieces)})",
+                                        f"{processed_files}/{total_files} files completed • {completed_chunks} AI segments reviewed")
+                    self._log_activity(f"AI  {relative}  segment {part_no}/{len(pieces)}")
                     prompt = (
-                        f"Extract a concise, faithful evidence summary from this document segment. "
-                        f"Preserve process steps, roles, systems, decisions, exceptions, prerequisites and important constraints. "
-                        f"Do not infer missing facts. Include the source filename and useful headings. "
-                        f"Document: {doc['path']} | Segment {part_no}/{len(pieces)}"
+                        "Extract a concise, faithful evidence summary from this document segment. Preserve process steps, "
+                        "roles, systems, decisions, exceptions, prerequisites and constraints. Do not infer missing facts. "
+                        "Include source filename and useful headings. "
+                        f"Document: {relative} | Segment {part_no}/{len(pieces)}"
                     )
                     summary = engine.run(prompt, piece, max_tokens=420)
-                    summaries.append(f"SOURCE: {doc['path']} (part {part_no})\n{summary}")
+                    summaries.append(f"SOURCE: {relative} (part {part_no})\n{summary}")
+                    file_had_summary = True
+                    self._append_output(f"\n\n### Evidence captured: {relative} — segment {part_no}/{len(pieces)}\n{summary}\n")
+                if file_had_summary:
+                    processed_files += 1
+                if was_stopped:
+                    break
 
             if not summaries:
-                raise ValueError("No supported documents yielded readable text. Check file formats, encryption and corruption.")
-            self._set_progress(74, "Combining document evidence into a compact knowledge base…")
-
-            # Hierarchical map/reduce: keep reducing until the final report fits comfortably.
-            level = 0
+                raise ValueError("No document evidence was processed, so there is nothing to finalize.")
+            was_stopped = was_stopped or self.stop_event.is_set()
+            self._set_progress(78, "Consolidating processed evidence…")
+            self._append_output("\n\n---\n## Generating final deliverable from processed evidence\n")
             while len(summaries) > 4:
                 reduced = []
-                for start in range(0, len(summaries), 4):
-                    batch = summaries[start:start + 4]
+                for start_index in range(0, len(summaries), 4):
+                    batch = summaries[start_index:start_index + 4]
                     reduced.append(engine.run(
-                        "Consolidate these evidence summaries without losing source filenames, process distinctions, "
-                        "roles, decision points or exceptions. Remove duplication; never invent facts.",
+                        "Consolidate these evidence summaries. Preserve source filenames, process distinctions, roles, "
+                        "decisions and exceptions. Remove duplication; never invent facts.",
                         "\n\n".join(batch), max_tokens=560
                     ))
                 summaries = reduced
-                level += 1
-                self._set_progress(min(84, 74 + level * 3), f"Compressing evidence layer {level}…")
-
             evidence = "\n\n".join(summaries)
-            self._set_progress(87, "Generating requested report from the verified evidence summaries…")
-            self._append_output("\n\n## Generated report\n\n")
+            self._set_progress(86, "Generating report from processed evidence…")
             answer = engine.run(
-                instruction + "\n\nUse only evidence below. Cite source filenames for important statements. "
-                "Clearly label unknowns and assumptions. For tables/matrices include a confidence or evidence-strength column where meaningful. "
-                "Do not present estimated confidence as verified accuracy.",
+                instruction + "\n\nUse only evidence below. Cite source filenames. Clearly label unknowns. "
+                "For tables include evidence strength where meaningful. Never present estimates as verified accuracy.",
                 evidence, max_tokens=1500, on_token=self._append_output
             )
-            self._set_progress(94, "Running independent AI reasoning and quality review…")
+            self._set_progress(94, "Running AI reasoning and quality review…")
             self._append_output("\n\n---\n## AI reasoning and quality review\n\n")
             review = engine.run(
-                "Critically review the proposed deliverable against the supplied evidence summaries. "
-                "Return: overall confidence estimate (0-100), unsupported statements, omissions, contradictions, "
-                "source coverage limitations, and specific corrections. Be conservative; never claim completeness.",
+                "Critically review the deliverable against supplied evidence. Return confidence estimate (0-100), "
+                "unsupported statements, omissions, contradictions, source coverage limits and corrections. Be conservative.",
                 "EVIDENCE SUMMARIES:\n" + evidence + "\n\nPROPOSED REPORT:\n" + answer,
                 max_tokens=700, on_token=self._append_output
             )
             combined = answer + "\n\n---\n## AI reasoning and quality review\n\n" + review
-            combined += "\n\n> Confidence values are model estimates, not measured accuracy. Review source documents before operational use."
+            combined += "\n\n> Confidence values are model estimates, not measured accuracy. Verify source documents before operational use."
+            if was_stopped:
+                combined += "\n\n## Processing stopped early\nThis report uses only documents and segments successfully processed before Stop was requested. It is a partial report, not a claim of full-folder coverage."
             if errors:
                 combined += "\n\n## Files requiring attention\n" + "\n".join("- " + x for x in errors[:100])
-            self.after(0, lambda: self._complete(combined, len(docs), len(errors), title))
+            self.after(0, lambda result=combined, count=processed_files, issue_count=len(errors), stopped=was_stopped:
+                       self._complete(result, count, issue_count, title, stopped))
         except Exception as exc:
             message = f"{type(exc).__name__}: {exc}"
             self.after(0, lambda msg=message: self._failed(msg))
         finally:
             if keep_awake and os.name == "nt":
                 try:
-                    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)  # ES_CONTINUOUS: release request
+                    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
                 except Exception:
                     pass
 
@@ -309,7 +341,7 @@ class AIWorkspace(ttk.Frame):
         except RuntimeError:
             pass
 
-    def _complete(self, answer, count, errors, title):
+    def _complete(self, answer, count, errors, title, stopped=False):
         self.output.delete("1.0", "end")
         self.output.insert("1.0", answer)
         self.current_file.set("COMPLETE — report generated")
@@ -318,10 +350,12 @@ class AIWorkspace(ttk.Frame):
         self.progress.set(100)
         self.status.set(f"Completed: analyzed {count} files; {errors} extraction issues. Choose where to save the report.")
         self.run_button.configure(state="normal")
+        self.stop_button.configure(state="disabled")
         self._save_output(answer, title)
 
     def _failed(self, error):
         self.run_button.configure(state="normal")
+        self.stop_button.configure(state="disabled")
         self.current_file.set("FAILED — see error message")
         self._log_activity("FAILED  " + error)
         self.status.set("Report generation failed. No report was saved.")
@@ -338,6 +372,7 @@ class AIWorkspace(ttk.Frame):
         format_name = self.output_format.get()
         extensions = {
             "Interactive HTML webpage": (".html", [("Interactive HTML webpage", "*.html")]),
+            "HTML webpage": (".html", [("HTML webpage", "*.html")]),
             "Markdown document": (".md", [("Markdown document", "*.md")]),
             "Plain text": (".txt", [("Plain text", "*.txt")]),
         }
@@ -354,7 +389,10 @@ class AIWorkspace(ttk.Frame):
             return
         target = Path(path)
         if target.suffix.lower() in {".html", ".htm"}:
-            target.write_text(interactive_html(title, answer), encoding="utf-8")
+            if format_name == "HTML webpage":
+                target.write_text("<!doctype html><meta charset=\"utf-8\"><title>" + html.escape(title) + "</title><pre>" + html.escape(answer) + "</pre>", encoding="utf-8")
+            else:
+                target.write_text(interactive_html(title, answer), encoding="utf-8")
         else:
             target.write_text(answer, encoding="utf-8")
         self.output_folder.set(str(target.parent))
