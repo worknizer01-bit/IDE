@@ -81,7 +81,8 @@ def scan_text(value):
     for match in ASSIGNMENT_RE.finditer(value):
         if _looks_like_credential_value(match.group("value")):
             categories.add("credential_value")
-    for token in re.findall(r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+={}\\[\\]:;,.?~-]{12,128}(?![A-Za-z0-9])", value):
+    token_pattern = r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+=:;,.?~-]{12,128}(?![A-Za-z0-9])"
+    for token in re.findall(token_pattern, value):
         if not re.search(r"(?i)^CVE-\d{4}-\d+$", token) and _looks_like_credential_value(token):
             categories.add("complex_secret_candidate_review")
             break
@@ -112,7 +113,8 @@ def find_candidates(value):
     for category, pattern in KNOWN_PATTERNS.items():
         for match in pattern.finditer(value):
             add(*match.span(), category)
-    for match in re.finditer(r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+={}\\[\\]:;,.?~-]{12,128}(?![A-Za-z0-9])", value):
+    token_pattern = r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+=:;,.?~-]{12,128}(?![A-Za-z0-9])"
+    for match in re.finditer(token_pattern, value):
         token = match.group()
         if not re.search(r"(?i)^CVE-\d{4}-\d+$", token) and _looks_like_credential_value(token):
             add(*match.span(), "complex_secret_candidate_review")
