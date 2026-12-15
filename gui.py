@@ -29,6 +29,7 @@ class AnalyzerApp(tk.Tk):
             "processed": tk.StringVar(value="—"),
             "findings": tk.StringVar(value="—"),
             "failed": tk.StringVar(value="—"),
+            "review": tk.StringVar(value="—"),
         }
         self.last_result = None
         self._configure_style()
@@ -87,7 +88,7 @@ class AnalyzerApp(tk.Tk):
     def _build_overview(self):
         cards = ttk.Frame(self.overview_tab)
         cards.pack(fill="x", pady=(0, 18))
-        for title, key in (("FILES PROCESSED", "processed"), ("FINDINGS REDACTED", "findings"), ("FAILED FILES", "failed")):
+        for title, key in (("FILES PROCESSED", "processed"), ("FINDINGS", "findings"), ("REVIEW REQUIRED", "review"), ("FAILED FILES", "failed")):
             card = ttk.Frame(cards, style="Card.TFrame", padding=18)
             card.pack(side="left", fill="both", expand=True, padx=(0, 12))
             ttk.Label(card, text=title, style="CardTitle.TLabel").pack(anchor="w")
@@ -254,6 +255,7 @@ class AnalyzerApp(tk.Tk):
         self.last_result = result
         self.summary_vars["processed"].set(str(result["processed"]))
         self.summary_vars["findings"].set(str(result["findings"]))
+        self.summary_vars["review"].set(str(result.get("review_required", 0)))
         self.summary_vars["failed"].set(str(result["failed"]))
         self.progress_var.set(100)
         self.progress_text_var.set(f"100%  ({result['total_files']}/{result['total_files']})")
