@@ -46,7 +46,7 @@ def _entropy(value):
     return -sum((n / length) * math.log2(n / length) for n in counts.values()) if length else 0.0
 
 def _clean_value(value):
-    return value.strip().strip(" \\t\\r\\n\\\"'()[]{}<>.!")
+    return value.strip().strip(" " + chr(9) + chr(10) + chr(13) + "\"'()[]{}<>.!")
 
 def _looks_like_credential_value(value, category=""):
     token = _clean_value(value)
@@ -102,10 +102,6 @@ def find_candidates(value):
         category = _label_category(match.group("label"))
         if _looks_like_credential_value(match.group("value"), category):
             start, end = match.span("value")
-            while start < end and value[start].isspace():
-                start += 1
-            while end > start and value[end - 1] in " .!?)>]":
-                end -= 1
             add(start, end, category)
     for match in ASSIGNMENT_RE.finditer(value):
         if _looks_like_credential_value(match.group("value")):
