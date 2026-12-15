@@ -1,119 +1,240 @@
-"""Offline workspace for IT procedure documentation tasks."""
+"""Offline AI Reporter: suggested reports and custom prompts, with staged context-safe reasoning."""
 import html
+import json
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
-from .document_tasks import collect_folder_text
+from .document_tasks import iter_folder_documents
 from .offline_ai import OfflineAI, MODEL_FILENAME
 
 PRESETS = {
-    "Documentation credentials detection": "Run the credential detection workflow from the main Documentation Credentials Detection page.",
-    "IT documentation mind map": "Create a hierarchical mind map of IT procedures. Return valid Mermaid mindmap syntax in a fenced mermaid block. Group departments, systems, processes, roles, prerequisites, steps, exceptions and dependencies.",
-    "Communication matrix": "Create a communication and responsibility matrix with activity, initiating role, responsible team, stakeholder, channel, trigger, evidence, escalation and source reference. Do not infer owners.",
+    "IT documentation mind map": "Create a hierarchical mind map of the IT procedures. Return valid Mermaid mindmap syntax in a fenced mermaid block. Group departments, systems, processes, roles, prerequisites, steps, exceptions and dependencies. Use only source-supported facts.",
+    "Communication matrix": "Create a communication and responsibility matrix with activity, initiating role, responsible team, stakeholder, channel, trigger, evidence, escalation and source reference. Do not infer owners or channels.",
     "SOP / procedure summary": "Create a structured SOP with purpose, scope, roles, prerequisites, numbered steps, decisions, exceptions, escalation, evidence and review checklist. Flag missing details.",
     "Process inventory": "Build a process inventory with purpose, trigger, inputs, outputs, systems, roles, dependencies, risks and source files.",
     "Access and responsibility matrix": "Create an access matrix with request type, requester, approver, implementer, validator, evidence and revocation/expiry steps. Do not infer approvals.",
-    "Custom task": "",
+    "Management overview": "Prepare an executive overview of the documented IT procedures: domains, key services, recurring workflows, dependencies, gaps, risks and recommended documentation improvements. Cite source filenames for key points.",
+    "Knowledge base / FAQ": "Create a practical IT support knowledge base with topics, symptoms, documented resolution steps, prerequisites, escalation conditions and source filenames. Do not invent troubleshooting steps.",
 }
 
 
 def interactive_html(title, body):
-    safe_title, safe_body = html.escape(title), html.escape(body)
-    body_json = __import__("json").dumps(safe_body)
+    safe_title = html.escape(title)
+    safe_body = html.escape(body)
     return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>""" + safe_title + """</title><style>
 body{font:15px Segoe UI,Arial,sans-serif;margin:0;background:#f4f6fa;color:#1e293b}
 header{position:sticky;top:0;background:#17243a;color:white;padding:18px 5%;z-index:2}
-main{max-width:1100px;margin:24px auto;padding:0 20px}input{padding:10px;width:min(500px,90%);border:1px solid #cbd5e1;border-radius:6px}
+main{max-width:1100px;margin:24px auto;padding:0 20px}
+input{padding:10px;width:min(500px,90%);border:1px solid #cbd5e1;border-radius:6px}
 article{background:white;padding:24px;border-radius:10px;box-shadow:0 2px 12px #0001;white-space:pre-wrap;line-height:1.55;overflow-wrap:anywhere}
 button{padding:8px 12px;margin:8px 6px 8px 0;cursor:pointer}.muted{color:#cbd5e1;font-size:12px}
 </style><header><strong>""" + safe_title + """</strong><div class="muted">Generated locally • Verify before operational use</div></header>
 <main><input id="q" placeholder="Search this deliverable…"><button onclick="window.print()">Print / Save PDF</button>
 <button onclick="document.getElementById('content').hidden=!document.getElementById('content').hidden">Collapse / expand</button>
 <article id="content">""" + safe_body + """</article></main>
-<script>const original=""" + body_json + """;
-document.getElementById('q').addEventListener('input',e=>{const el=document.getElementById('content');el.innerHTML=original;const q=e.target.value.toLowerCase();el.style.outline=q?(el.textContent.toLowerCase().includes(q)?'2px solid #60a5fa':'2px solid #f59e0b'):'none';});</script></html>"""
+<script>const original=""" + json.dumps(safe_body) + """;
+document.getElementById('q').addEventListener('input',e=>{const el=document.getElementById('content');el.textContent=original;const q=e.target.value.toLowerCase();el.style.outline=q?(el.textContent.toLowerCase().includes(q)?'2px solid #60a5fa':'2px solid #f59e0b'):'none';});</script></html>"""
 
 
 class AIWorkspace(ttk.Frame):
     def __init__(self, parent):
         super().__init__(parent, padding=18)
-        self.folder=tk.StringVar(); self.task=tk.StringVar(value="IT documentation mind map")
-        self.status=tk.StringVar(value=f"Model expected at models/{MODEL_FILENAME}"); self.progress=tk.DoubleVar(value=0)
+        self.folder = tk.StringVar()
+        self.selected_report = tk.StringVar(value="IT documentation mind map")
+        self.status = tk.StringVar(value=f"Offline model: models/{MODEL_FILENAME} • Ready")
+        self.progress = tk.DoubleVar(value=0)
         self._build()
 
     def _build(self):
-        ttk.Label(self,text="Offline AI Documentation Workspace",font=("Segoe UI",17,"bold")).pack(anchor="w")
-        ttk.Label(self,text="Generate and review IT procedure deliverables locally. Likely credentials are masked before text reaches the local model.").pack(anchor="w",pady=(4,14))
-        row=ttk.Frame(self); row.pack(fill="x",pady=5)
-        ttk.Label(row,text="Documentation folder").pack(side="left")
-        ttk.Entry(row,textvariable=self.folder).pack(side="left",fill="x",expand=True,padx=8)
-        ttk.Button(row,text="Browse…",command=self._browse).pack(side="left")
-        row2=ttk.Frame(self); row2.pack(fill="x",pady=7)
-        ttk.Label(row2,text="Task").pack(side="left")
-        ttk.Combobox(row2,textvariable=self.task,values=list(PRESETS),state="readonly",width=38).pack(side="left",padx=8)
-        ttk.Label(self,text="Describe the desired output / custom instructions").pack(anchor="w",pady=(10,4))
-        self.instruction=tk.Text(self,height=5,wrap="word"); self.instruction.pack(fill="x")
-        self.task.trace_add("write",self._preset_changed); self._preset_changed()
-        buttons=ttk.Frame(self); buttons.pack(fill="x",pady=10)
-        self.run_button=ttk.Button(buttons,text="Generate and AI-review",command=self._run); self.run_button.pack(side="left")
-        ttk.Progressbar(buttons,variable=self.progress,maximum=100).pack(side="left",fill="x",expand=True,padx=12)
-        ttk.Label(self,textvariable=self.status).pack(anchor="w")
-        ttk.Label(self,text="AI output and review (scores are estimates, not verified accuracy)").pack(anchor="w",pady=(12,4))
-        self.output=tk.Text(self,wrap="word",font=("Consolas",10)); self.output.pack(fill="both",expand=True)
+        ttk.Label(self, text="Offline AI Reporter", font=("Segoe UI", 19, "bold")).pack(anchor="w")
+        ttk.Label(self, text="Analyze local IT documentation and generate structured reports. Source content is processed locally; likely secrets are masked before AI analysis.", wraplength=1050).pack(anchor="w", pady=(4, 12))
 
-    def _preset_changed(self,*_):
-        self.instruction.delete("1.0","end"); self.instruction.insert("1.0",PRESETS.get(self.task.get(),""))
+        folder_row = ttk.Frame(self)
+        folder_row.pack(fill="x", pady=(0, 12))
+        ttk.Label(folder_row, text="Documentation root folder").pack(side="left")
+        ttk.Entry(folder_row, textvariable=self.folder).pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Button(folder_row, text="Browse…", command=self._browse).pack(side="left")
+
+        split = ttk.Panedwindow(self, orient="horizontal")
+        split.pack(fill="x", expand=False, pady=(0, 10))
+        suggested = ttk.LabelFrame(split, text="Suggested AI reports", padding=10)
+        custom = ttk.LabelFrame(split, text="Custom report instructions", padding=10)
+        split.add(suggested, weight=1)
+        split.add(custom, weight=2)
+
+        self.report_list = tk.Listbox(suggested, height=9, exportselection=False, font=("Segoe UI", 10))
+        for name in PRESETS:
+            self.report_list.insert("end", name)
+        self.report_list.pack(fill="both", expand=True)
+        self.report_list.selection_set(0)
+        self.report_list.bind("<<ListboxSelect>>", self._select_report)
+
+        ttk.Label(custom, text="Select a suggested report or write your own task. You can edit the suggested instructions.").pack(anchor="w")
+        self.instruction = tk.Text(custom, height=9, wrap="word")
+        self.instruction.pack(fill="both", expand=True, pady=(6, 0))
+        self.instruction.insert("1.0", PRESETS[self.selected_report.get()])
+
+        actions = ttk.Frame(self)
+        actions.pack(fill="x", pady=8)
+        self.run_button = ttk.Button(actions, text="Generate report and AI-review", command=self._run)
+        self.run_button.pack(side="left")
+        ttk.Progressbar(actions, variable=self.progress, maximum=100).pack(side="left", fill="x", expand=True, padx=12)
+        ttk.Label(self, textvariable=self.status, wraplength=1050).pack(anchor="w")
+
+        ttk.Label(self, text="Generated report and AI reasoning", font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(10, 4))
+        self.output = tk.Text(self, wrap="word", font=("Consolas", 10), height=16)
+        self.output.pack(fill="both", expand=True)
+
+    def _select_report(self, _event=None):
+        selection = self.report_list.curselection()
+        if not selection:
+            return
+        name = self.report_list.get(selection[0])
+        self.selected_report.set(name)
+        self.instruction.delete("1.0", "end")
+        self.instruction.insert("1.0", PRESETS[name])
 
     def _browse(self):
-        folder=filedialog.askdirectory(title="Select IT documentation folder")
-        if folder:self.folder.set(folder)
+        folder = filedialog.askdirectory(title="Select IT procedures documentation root folder")
+        if folder:
+            self.folder.set(folder)
 
     def _run(self):
-        if self.task.get()=="Documentation credentials detection":
-            try:self.master.master.select(0)
-            except Exception:pass
-            self.status.set("Use the main Documentation Credentials Detection page to run this task."); return
-        folder=Path(self.folder.get()).expanduser(); instruction=self.instruction.get("1.0","end").strip()
+        folder = Path(self.folder.get()).expanduser()
+        instruction = self.instruction.get("1.0", "end").strip()
         if not folder.is_dir() or not instruction:
-            messagebox.showerror("Missing information","Select a valid folder and enter task instructions."); return
-        self.run_button.configure(state="disabled"); self.progress.set(0); self.status.set("Extracting and masking source documents…")
-        threading.Thread(target=self._worker,args=(folder,instruction),daemon=True).start()
+            messagebox.showerror("Missing information", "Select a valid documentation folder and enter report instructions.")
+            return
+        self.run_button.configure(state="disabled")
+        self.progress.set(0)
+        self.status.set("Starting local document extraction…")
+        title = self.selected_report.get() if self.selected_report.get() in PRESETS else "Custom AI report"
+        threading.Thread(target=self._worker, args=(folder, instruction, title), daemon=True).start()
 
-    def _worker(self,folder,instruction):
+    @staticmethod
+    def _split_text(text, limit=2600):
+        paragraphs = text.splitlines()
+        chunks, current = [], ""
+        for paragraph in paragraphs:
+            paragraph = paragraph.strip()
+            if not paragraph:
+                continue
+            while len(paragraph) > limit:
+                if current:
+                    chunks.append(current)
+                    current = ""
+                chunks.append(paragraph[:limit])
+                paragraph = paragraph[limit:]
+            if len(current) + len(paragraph) + 1 > limit and current:
+                chunks.append(current)
+                current = paragraph
+            else:
+                current = (current + "\n" + paragraph).strip()
+        if current:
+            chunks.append(current)
+        return chunks or ["(No extractable text)"]
+
+    def _worker(self, folder, instruction, title):
         try:
-            def progress(done,total,name):
-                self.after(0,lambda:(self.progress.set(done*35/max(total,1)),self.status.set(f"Reading {done}/{total}: {name}")))
-            source,count=collect_folder_text(folder,progress=progress)
-            self.after(0,lambda:self.status.set(f"Loaded {count} files. Generating with local AI…"))
-            engine=OfflineAI()
-            answer=engine.run(instruction+"\nFor every table or matrix, include an 'AI confidence score (0-100)' column and evidence-based rationale. Do not invent missing facts.",source,max_tokens=2400)
-            self.after(0,lambda:self.status.set("Running independent AI reasoning and quality review…"))
-            review_prompt=("Review this deliverable against the source. Give an overall confidence score 0-100 (estimate, not measured accuracy), "
-                "scores for each major section/table, unsupported claims, omissions, contradictions and corrections. Be conservative.\n\nSOURCE:\n"
-                +source[:12000]+"\n\nDELIVERABLE:\n"+answer[:14000])
-            review=engine.run("Perform a critical quality review.",review_prompt,max_tokens=1000)
-            combined=answer+"\n\n---\n## Independent AI reasoning and confidence review\n\n"+review+"\n\n> Confidence scores are model estimates, not measured accuracy or a substitute for human validation."
-            self.after(0,lambda:self._complete(combined,count))
+            engine = OfflineAI(n_ctx=8192)
+            docs = list(iter_folder_documents(folder))
+            if not docs:
+                raise ValueError("No supported files were found. Supported: DOCX, XLSX, XLSM, PPTX, PDF, XML and text/config formats.")
+            summaries = []
+            errors = []
+            total_chunks = sum(len(self._split_text(d["text"])) for d in docs if d["text"])
+            completed = 0
+            for doc in docs:
+                if doc["error"]:
+                    errors.append(f"{doc['path']}: {doc['error']}")
+                    continue
+                pieces = self._split_text(doc["text"])
+                for part_no, piece in enumerate(pieces, 1):
+                    completed += 1
+                    self._set_progress(5 + 65 * completed / max(total_chunks, 1),
+                                       f"AI analyzing {doc['path']} (part {part_no}/{len(pieces)})")
+                    prompt = (
+                        f"Extract a concise, faithful evidence summary from this document segment. "
+                        f"Preserve process steps, roles, systems, decisions, exceptions, prerequisites and important constraints. "
+                        f"Do not infer missing facts. Include the source filename and useful headings. "
+                        f"Document: {doc['path']} | Segment {part_no}/{len(pieces)}"
+                    )
+                    summary = engine.run(prompt, piece, max_tokens=420)
+                    summaries.append(f"SOURCE: {doc['path']} (part {part_no})\n{summary}")
+
+            if not summaries:
+                raise ValueError("No supported documents yielded readable text. Check file formats, encryption and corruption.")
+            self._set_progress(74, "Combining document evidence into a compact knowledge base…")
+
+            # Hierarchical map/reduce: keep reducing until the final report fits comfortably.
+            level = 0
+            while len(summaries) > 4:
+                reduced = []
+                for start in range(0, len(summaries), 4):
+                    batch = summaries[start:start + 4]
+                    reduced.append(engine.run(
+                        "Consolidate these evidence summaries without losing source filenames, process distinctions, "
+                        "roles, decision points or exceptions. Remove duplication; never invent facts.",
+                        "\n\n".join(batch), max_tokens=560
+                    ))
+                summaries = reduced
+                level += 1
+                self._set_progress(min(84, 74 + level * 3), f"Compressing evidence layer {level}…")
+
+            evidence = "\n\n".join(summaries)
+            self._set_progress(87, "Generating requested report from the verified evidence summaries…")
+            answer = engine.run(
+                instruction + "\n\nUse only evidence below. Cite source filenames for important statements. "
+                "Clearly label unknowns and assumptions. For tables/matrices include a confidence or evidence-strength column where meaningful. "
+                "Do not present estimated confidence as verified accuracy.",
+                evidence, max_tokens=1500
+            )
+            self._set_progress(94, "Running independent AI reasoning and quality review…")
+            review = engine.run(
+                "Critically review the proposed deliverable against the supplied evidence summaries. "
+                "Return: overall confidence estimate (0-100), unsupported statements, omissions, contradictions, "
+                "source coverage limitations, and specific corrections. Be conservative; never claim completeness.",
+                "EVIDENCE SUMMARIES:\n" + evidence + "\n\nPROPOSED REPORT:\n" + answer,
+                max_tokens=700
+            )
+            combined = answer + "\n\n---\n## AI reasoning and quality review\n\n" + review
+            combined += "\n\n> Confidence values are model estimates, not measured accuracy. Review source documents before operational use."
+            if errors:
+                combined += "\n\n## Files requiring attention\n" + "\n".join("- " + x for x in errors[:100])
+            self.after(0, lambda: self._complete(combined, len(docs), len(errors), title))
         except Exception as exc:
-            msg=f"{type(exc).__name__}: {exc}"; self.after(0,lambda:self._failed(msg))
+            message = f"{type(exc).__name__}: {exc}"
+            self.after(0, lambda msg=message: self._failed(msg))
 
-    def _complete(self,answer,count):
-        self.output.delete("1.0","end"); self.output.insert("1.0",answer)
-        self.progress.set(100); self.status.set(f"Completed generation and AI review for {count} source files.")
-        self.run_button.configure(state="normal"); self._save_output(answer)
+    def _set_progress(self, value, message):
+        self.after(0, lambda v=value, m=message: (self.progress.set(v), self.status.set(m)))
 
-    def _failed(self,error):
-        self.run_button.configure(state="normal"); self.status.set("AI task failed.")
-        messagebox.showerror("Offline AI task failed",error)
+    def _complete(self, answer, count, errors, title):
+        self.output.delete("1.0", "end")
+        self.output.insert("1.0", answer)
+        self.progress.set(100)
+        self.status.set(f"Completed: analyzed {count} files; {errors} extraction issues. Choose where to save the report.")
+        self.run_button.configure(state="normal")
+        self._save_output(answer, title)
 
-    def _save_output(self,answer):
-        path=filedialog.asksaveasfilename(title="Save AI deliverable",defaultextension=".html",
-            filetypes=[("Interactive HTML webpage","*.html"),("Markdown","*.md"),("Text","*.txt")])
-        if not path:return
-        target=Path(path)
-        if target.suffix.lower() in {".html",".htm"}:
-            target.write_text(interactive_html(self.task.get(),answer),encoding="utf-8")
-        else:target.write_text(answer,encoding="utf-8")
-        self.status.set(f"Completed. Saved: {path}")
+    def _failed(self, error):
+        self.run_button.configure(state="normal")
+        self.status.set("Report generation failed. No report was saved.")
+        messagebox.showerror("Offline AI Reporter failed", error)
+
+    def _save_output(self, answer, title):
+        path = filedialog.asksaveasfilename(
+            title="Save AI report", defaultextension=".html",
+            filetypes=[("Interactive HTML webpage", "*.html"), ("Markdown report", "*.md"), ("Text report", "*.txt")],
+        )
+        if not path:
+            self.status.set("Report generated and displayed; saving was cancelled.")
+            return
+        target = Path(path)
+        if target.suffix.lower() in {".html", ".htm"}:
+            target.write_text(interactive_html(title, answer), encoding="utf-8")
+        else:
+            target.write_text(answer, encoding="utf-8")
+        self.status.set(f"Report generated and saved: {path}")
