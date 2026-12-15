@@ -33,7 +33,7 @@ Codespaces may not provide a desktop display for Tkinter. The Windows Actions bu
 1. Select the folder containing your procedures documentation.
 2. Select a separate output folder. The app creates:
    - `sanitized/` — copies of supported documents with detected text redacted.
-   - `reports/security_audit_report.csv` — audit results.
+   - `reports/security_audit_report.csv` — audit results, including exact candidate location and the detected candidate value.
    - `reports/scan_history.json` — recent scan summaries.
 3. Click **Start Scan**. Original files are not modified.
 
@@ -45,7 +45,7 @@ Detection uses tolerant credential labels (including credential/cred./password/p
 
 - Use synthetic test files in GitHub Codespaces and GitHub Actions.
 - Do not commit or upload real corporate documents, credentials, network diagrams, or infrastructure details unless your organization has explicitly approved that processing location and workflow.
-- The desktop app processes selected files locally. Still follow your organization's rules for local software and data handling.
+- The desktop app processes selected files locally. Still follow your organization's rules for local software and data handling. Legacy Word files mislabeled as `.docx` are converted locally using LibreOffice (if installed) or Microsoft Word via Windows COM (if Word is installed). If neither converter is available, the file remains explicitly unscanned.
 - A portable executable may be blocked by AppLocker, WDAC, antivirus, or other company controls. Obtain IT approval; do not attempt to bypass those controls.
 - This is a prototype, not a security-certified DLP tool. Pattern matching can miss secrets and can produce false positives. `NO_PATTERN_MATCH` means only that no configured rule matched; it does not mean the file is clean. `REVIEW_REQUIRED` needs human validation. `UNSCANNED_ERROR` means the file was not scanned.
 - A zero-match result does not prove a file is clean.
@@ -54,5 +54,7 @@ Detection uses tolerant credential labels (including credential/cred./password/p
 - Word paragraph redaction may affect run-level formatting.
 
 Legacy binary Office formats (`.doc`, `.xls`, `.ppt`), macro-enabled PowerPoint, archives, and image OCR are not supported in this build. Corrupt, password-protected, or unsupported files are recorded as `UNSCANNED_ERROR`, never as clean.
+
+The CSV now includes `candidate_location` and `candidate_credential` columns. The latter contains the detected value in plain text: treat the report as highly sensitive, store it in an access-controlled folder, and do not share it casually. Candidate locations are reported as paragraph/cell/page/line plus character offsets where available.
 
 Review every sanitized output before downstream use.
