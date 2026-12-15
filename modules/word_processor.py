@@ -133,9 +133,14 @@ def process_word(source: Path, destination: Path):
     for i, table in enumerate(document.tables, 1):
         _process_table(table, f"body table {i}", findings)
     for si, section in enumerate(document.sections, 1):
-        parts = [("header", section.header), ("footer", section.footer),
-                 ("first-page header", section.first_page_header),
-                 ("first-page footer", section.first_page_footer)]
+        try:
+            parts = [("header", section.header), ("footer", section.footer),
+                     ("first-page header", section.first_page_header),
+                     ("first-page footer", section.first_page_footer)]
+        except KeyError:
+            # Broken/missing header/footer relationships can trigger KeyError
+            # after python-docx has already opened the package.
+            return _scan_xml_word_package(source, destination)
         for kind, part in parts:
             for pi, paragraph in enumerate(part.paragraphs, 1):
                 _process_paragraph(paragraph, f"section {si} {kind} paragraph {pi}", findings)
