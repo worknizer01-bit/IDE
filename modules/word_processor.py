@@ -18,7 +18,7 @@ def _process_paragraph(paragraph, location, findings):
     findings.append({
         "location": location,
         "categories": categories,
-        "candidates": [item["candidate"] for item in candidates],
+        "candidates": candidates,
     })
     if paragraph.runs:
         paragraph.runs[0].text = cleaned
@@ -59,7 +59,7 @@ def _scan_xml_word_package(source, destination):
                             findings.append({
                                 "location": f"{info.filename} paragraph {pi}",
                                 "categories": categories,
-                                "candidates": [item["candidate"] for item in candidates],
+                                "candidates": candidates,
                             })
                             if text_nodes:
                                 text_nodes[0].text = cleaned
@@ -98,7 +98,7 @@ def _scan_legacy_with_converter(source, destination):
             findings.append({
                 "location": f"legacy DOC extracted text line {index}",
                 "categories": categories,
-                "candidates": [item["candidate"] for item in candidates],
+                "candidates": candidates,
             })
     # Do not produce a falsely "sanitized" DOC file: converted text is only evidence.
     raise ValueError("Legacy DOC text was extracted but cannot be safely redacted in-place; manual conversion/review required")
