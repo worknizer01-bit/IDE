@@ -1,6 +1,16 @@
 from pathlib import Path
 from pptx import Presentation
-from .credential_scanner import sanitize_text
+from .credential_scanner import sanitize_text, find_candidates
+
+
+def _record(findings, location, original, categories):
+    for candidate in find_candidates(original):
+        findings.append({
+            "location": location,
+            "candidate_location": f"{location} characters {candidate['start'] + 1}-{candidate['end']}",
+            "candidate_credential": candidate["candidate"],
+            "categories": categories,
+        })
 
 
 def process_powerpoint(source: Path, destination: Path):
@@ -14,7 +24,7 @@ def process_powerpoint(source: Path, destination: Path):
                     original = paragraph.text
                     cleaned, categories = sanitize_text(original)
                     if categories:
-                        findings.append({"location": f"{location} paragraph {pi}", "categories": categories})
+                        _record(findings, f"{location} paragraph {pi}", original, categories)
                         if paragraph.runs:
                             paragraph.runs[0].text = cleaned
                             for run in paragraph.runs[1:]:
@@ -24,9 +34,10 @@ def process_powerpoint(source: Path, destination: Path):
             if shape.has_table:
                 for ri, row in enumerate(shape.table.rows, 1):
                     for ci, cell in enumerate(row.cells, 1):
-                        cleaned, categories = sanitize_text(cell.text)
+                        original = cell.text
+                        cleaned, categories = sanitize_text(original)
                         if categories:
-                            findings.append({"location": f"{location} table R{ri}C{ci}", "categories": categories})
+                            _record(findings, f"{location} table R{ri}C{ci}", original, categories)
                             cell.text = cleaned
     destination.parent.mkdir(parents=True, exist_ok=True)
     presentation.save(destination)
