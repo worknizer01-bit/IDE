@@ -1,5 +1,6 @@
 """Local extraction helpers for offline AI documentation tasks."""
 from pathlib import Path
+from .credential_scanner import sanitize_text
 import xml.etree.ElementTree as ET
 
 SUPPORTED = {".docx", ".xlsx", ".xlsm", ".pptx", ".pdf", ".xml", ".txt", ".md", ".csv", ".log", ".ini", ".cfg", ".json", ".yaml", ".yml"}
@@ -59,6 +60,8 @@ def collect_folder_text(folder, max_chars=26000, progress=None):
             progress(index, len(files), str(path.relative_to(folder)))
         try:
             text = extract_file(path)
+            # Mask likely secrets before any document text reaches the local language model.
+            text, _ = sanitize_text(text)
         except Exception as exc:
             chunks.append(f"\n[EXTRACTION ERROR: {path.name}: {type(exc).__name__}]\n")
             continue
