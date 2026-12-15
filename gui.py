@@ -75,7 +75,7 @@ class AnalyzerApp(tk.Tk):
         self.findings_tab = ttk.Frame(self.tabs, padding=16)
         self.history_tab = ttk.Frame(self.tabs, padding=16)
         self.ai_tab = ttk.Frame(self.tabs, padding=0)
-        self.tabs.add(self.overview_tab, text="Overview & Scan")
+        self.tabs.add(self.overview_tab, text="Documentation Credentials Detection")
         self.tabs.add(self.findings_tab, text="Findings")
         self.tabs.add(self.history_tab, text="Scan History")
         self.tabs.add(self.ai_tab, text="Offline AI Tasks")
@@ -161,16 +161,16 @@ class AnalyzerApp(tk.Tk):
         top.pack(fill="x", pady=(0, 10))
         ttk.Label(top, text="Scan results", font=("Segoe UI", 15, "bold")).pack(side="left")
         ttk.Button(top, text="Refresh", command=self._refresh_findings).pack(side="right")
-        columns = ("file", "candidate_location", "candidate_credential", "categories", "status")
+        columns = ("file", "candidate_location", "candidate_credential", "categories", "status", "accuracy_score", "ai_decision")
         self.findings_tree = ttk.Treeview(self.findings_tab, columns=columns, show="headings")
         headings = {
             "file": "FILE",
             "candidate_location": "EXACT CANDIDATE LOCATION",
             "candidate_credential": "CANDIDATE CREDENTIAL",
             "categories": "CATEGORY",
-            "status": "STATUS",
+            "status": "STATUS", "accuracy_score": "AI CONFIDENCE", "ai_decision": "AI REASONING",
         }
-        widths = {"file": 260, "candidate_location": 260, "candidate_credential": 260, "categories": 190, "status": 150}
+        widths = {"file": 260, "candidate_location": 260, "candidate_credential": 260, "categories": 190, "status": 130, "accuracy_score": 110, "ai_decision": 170}
         for column in columns:
             self.findings_tree.heading(column, text=headings[column])
             self.findings_tree.column(column, width=widths[column], anchor="w")
@@ -250,9 +250,22 @@ class AnalyzerApp(tk.Tk):
 
     def _run_scan(self, source, output):
         try:
+            def ai_review(rows):
+                try:
+                    from modules.offline_ai import OfflineAI
+                    from modules.ai_review import review_scan_rows
+                    return review_scan_rows(rows, OfflineAI())
+                except Exception as exc:
+                    for row in rows:
+                        if row.get("status") in {"REDACTED", "REVIEW_REQUIRED"}:
+                            row["accuracy_score"] = ""
+                            row["ai_reasoning"] = "AI review unavailable: " + type(exc).__name__
+                            row["ai_recommendation"] = "Manual verification required."
+                            row["ai_decision"] = "Needs human review"
+                    return rows
             result = scan_folder(
                 source, output / "sanitized", output / "reports",
-                progress_callback=self._queue_progress,
+                progress_callback=self._queue_progress, ai_reviewer=ai_review,
             )
             self.after(0, lambda: self._scan_complete(result))
         except Exception as exc:
@@ -291,6 +304,7 @@ class AnalyzerApp(tk.Tk):
                 self.findings_tree.insert("", "end", values=(
                     row["file"], row.get("candidate_location", row.get("location", "")),
                     row.get("candidate_credential", ""), row["categories"], row["status"],
+                    row.get("accuracy_score", ""), row.get("ai_decision", ""),
                 ))
 
     def _load_history(self):
