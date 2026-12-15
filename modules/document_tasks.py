@@ -1,6 +1,5 @@
 """Local extraction helpers for offline AI documentation tasks."""
 from pathlib import Path
-import zipfile
 import xml.etree.ElementTree as ET
 
 SUPPORTED = {".docx", ".xlsx", ".xlsm", ".pptx", ".pdf", ".xml", ".txt", ".md", ".csv", ".log", ".ini", ".cfg", ".json", ".yaml", ".yml"}
@@ -51,7 +50,7 @@ def extract_file(path):
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def collect_folder_text(folder, max_chars=90000, progress=None):
+def collect_folder_text(folder, max_chars=26000, progress=None):
     folder = Path(folder)
     files = [p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED]
     chunks, used = [], 0
