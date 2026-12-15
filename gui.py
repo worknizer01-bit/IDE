@@ -11,23 +11,20 @@ from modules.scan_service import scan_folder
 APP_TITLE = "IT Procedures Documentation Analyzer"
 
 
-def application_dir():
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent
-
-
 class AnalyzerApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(APP_TITLE)
-        self.geometry("1120x760")
-        self.minsize(900, 620)
+        self.geometry("1120x790")
+        self.minsize(900, 650)
         self.configure(bg="#f3f5f8")
 
         self.source_var = tk.StringVar()
         self.output_var = tk.StringVar()
-        self.status_var = tk.StringVar(value="Ready. Select a folder containing procedures documents.")
+        self.status_var = tk.StringVar(value="Ready. Select the main folder; all subfolders will be scanned.")
+        self.progress_var = tk.DoubleVar(value=0)
+        self.progress_text_var = tk.StringVar(value="0%")
+        self.current_file_var = tk.StringVar(value="No scan running.")
         self.summary_vars = {
             "processed": tk.StringVar(value="—"),
             "findings": tk.StringVar(value="—"),
@@ -58,6 +55,7 @@ class AnalyzerApp(tk.Tk):
         style.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"), background="#e9edf4")
         style.configure("TNotebook", background="#f3f5f8", borderwidth=0)
         style.configure("TNotebook.Tab", padding=(18, 10), font=("Segoe UI", 10, "bold"))
+        style.configure("Scan.Horizontal.TProgressbar", troughcolor="#e7ebf2", background="#2457c5", thickness=14)
 
     def _build_ui(self):
         header = ttk.Frame(self, padding=(28, 22, 28, 12))
@@ -97,9 +95,15 @@ class AnalyzerApp(tk.Tk):
 
         panel = ttk.Frame(self.overview_tab, style="Card.TFrame", padding=20)
         panel.pack(fill="x", pady=(0, 16))
-        ttk.Label(panel, text="SCAN A DOCUMENT FOLDER", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 14))
+        ttk.Label(panel, text="SCAN A MAIN DOCUMENT FOLDER", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 8))
+        ttk.Label(
+            panel,
+            text="Choose the top-level folder. The scanner automatically searches every subfolder for supported documents.",
+            style="Subtitle.TLabel",
+            wraplength=950,
+        ).pack(anchor="w", pady=(0, 12))
 
-        ttk.Label(panel, text="Source folder").pack(anchor="w")
+        ttk.Label(panel, text="Main source folder").pack(anchor="w")
         source_row = ttk.Frame(panel, style="Card.TFrame")
         source_row.pack(fill="x", pady=(5, 14))
         ttk.Entry(source_row, textvariable=self.source_var).pack(side="left", fill="x", expand=True, ipady=7)
@@ -118,15 +122,31 @@ class AnalyzerApp(tk.Tk):
         ttk.Button(actions, text="Open Output Folder", command=self._open_output).pack(side="left", padx=8)
         ttk.Button(actions, text="Open Audit Report", command=self._open_report).pack(side="left")
 
+        progress_panel = ttk.Frame(self.overview_tab, style="Card.TFrame", padding=18)
+        progress_panel.pack(fill="x", pady=(0, 16))
+        progress_header = ttk.Frame(progress_panel, style="Card.TFrame")
+        progress_header.pack(fill="x")
+        ttk.Label(progress_header, text="SCAN PROGRESS", style="CardTitle.TLabel").pack(side="left")
+        ttk.Label(progress_header, textvariable=self.progress_text_var, style="CardTitle.TLabel").pack(side="right")
+        self.progress_bar = ttk.Progressbar(
+            progress_panel, mode="determinate", maximum=100,
+            variable=self.progress_var, style="Scan.Horizontal.TProgressbar",
+        )
+        self.progress_bar.pack(fill="x", pady=(10, 10))
+        ttk.Label(progress_panel, textvariable=self.current_file_var, style="Subtitle.TLabel", wraplength=950).pack(anchor="w")
+
         note = ttk.Frame(self.overview_tab, style="Card.TFrame", padding=18)
         note.pack(fill="both", expand=True)
         ttk.Label(note, text="IMPORTANT SAFETY NOTES", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 8))
         ttk.Label(
             note,
             text=(
-                "• Supported files: .xlsx, .xlsm and .docx. Subfolders are included.\n"
-                "• Original documents are never changed; sanitized copies are written to the output folder.\n"
-                "• A zero-match result does not prove a document is free of credentials.\n"
+                "• Supported files: .xlsx, .xlsm and .docx. All nested subfolders are included.
+"
+                "• Original documents are never changed; sanitized copies are written to the output folder.
+"
+                "• A zero-match result does not prove a document is free of credentials.
+"
                 "• Review sanitized copies before sharing or relying on them. This is a pattern-based prototype."
             ),
             justify="left",
@@ -162,7 +182,7 @@ class AnalyzerApp(tk.Tk):
         self.history_tree.pack(fill="both", expand=True)
 
     def _choose_source(self):
-        chosen = filedialog.askdirectory(title="Select the procedures documentation folder")
+        chosen = filedialog.askdirectory(title="Select the MAIN procedures documentation folder")
         if chosen:
             self.source_var.set(chosen)
             if not self.output_var.get():
@@ -181,7 +201,7 @@ class AnalyzerApp(tk.Tk):
             return
         output = Path(output_text).expanduser()
         if not source.is_dir():
-            messagebox.showerror("Source folder required", "Choose an existing source folder first.")
+            messagebox.showerror("Source folder required", "Choose an existing main source folder first.")
             return
         source_resolved = source.resolve()
         output_resolved = output.resolve()
@@ -193,17 +213,38 @@ class AnalyzerApp(tk.Tk):
             return
         if not messagebox.askyesno(
             "Start local scan?",
-            "The selected documents will be processed on this computer. Original files will not be modified. Continue?",
+            "The selected main folder and all its subfolders will be scanned on this computer. Original files will not be modified. Continue?",
         ):
             return
         self.scan_button.configure(state="disabled")
-        self.status_var.set("Scanning documents… please wait.")
-        thread = threading.Thread(target=self._run_scan, args=(source_resolved, output_resolved), daemon=True)
-        thread.start()
+        self.progress_var.set(0)
+        self.progress_text_var.set("0%")
+        self.current_file_var.set("Preparing file list…")
+        self.status_var.set("Scanning documents in the background…")
+        worker = threading.Thread(
+            target=self._run_scan, args=(source_resolved, output_resolved), daemon=True
+        )
+        worker.start()
+
+    def _queue_progress(self, completed, total, relative, state):
+        self.after(0, lambda: self._update_progress(completed, total, relative, state))
+
+    def _update_progress(self, completed, total, relative, state):
+        percent = int((completed / total) * 100) if total else 100
+        self.progress_var.set(percent)
+        self.progress_text_var.set(f"{percent}%  ({completed}/{total})")
+        if state == "processing":
+            self.current_file_var.set(f"Processing: {relative}")
+            self.status_var.set(f"Processing file {completed + 1} of {total}…")
+        else:
+            self.current_file_var.set(f"{'Completed' if state == 'completed' else 'Failed'}: {relative}")
 
     def _run_scan(self, source, output):
         try:
-            result = scan_folder(source, output / "sanitized", output / "reports")
+            result = scan_folder(
+                source, output / "sanitized", output / "reports",
+                progress_callback=self._queue_progress,
+            )
             self.after(0, lambda: self._scan_complete(result))
         except Exception as exc:
             error_name = type(exc).__name__
@@ -214,17 +255,21 @@ class AnalyzerApp(tk.Tk):
         self.summary_vars["processed"].set(str(result["processed"]))
         self.summary_vars["findings"].set(str(result["findings"]))
         self.summary_vars["failed"].set(str(result["failed"]))
+        self.progress_var.set(100)
+        self.progress_text_var.set(f"100%  ({result['total_files']}/{result['total_files']})")
+        self.current_file_var.set("Scan completed.")
         self._refresh_findings()
         self._load_history()
         self.scan_button.configure(state="normal")
         self.status_var.set(f"Completed: {result['processed']} processed, {result['failed']} failed.")
         messagebox.showinfo(
             "Scan completed",
-            f"Files processed: {result['processed']}\nFindings redacted: {result['findings']}\nFailed files: {result['failed']}\n\nReport: {result['report']}\n\nA zero-match result does not prove a document is clean.",
+            f"Files found: {result['total_files']}\nFiles processed: {result['processed']}\nFindings redacted: {result['findings']}\nFailed files: {result['failed']}\n\nReport: {result['report']}\n\nA zero-match result does not prove a document is clean.",
         )
 
     def _scan_failed(self, error_name):
         self.scan_button.configure(state="normal")
+        self.current_file_var.set("Scan stopped because of an unexpected error.")
         self.status_var.set("Scan failed.")
         messagebox.showerror("Scan failed", f"The scan could not be completed ({error_name}).")
 
