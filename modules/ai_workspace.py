@@ -154,6 +154,8 @@ class AIWorkspace(ttk.Frame):
         self.activity.configure(state="normal")
         self.activity.delete("1.0", "end")
         self.activity.configure(state="disabled")
+        self.output.delete("1.0", "end")
+        self.output.insert("end", "Preparing local document extraction…\\n")
         self.status.set("Starting local document extraction…")
         title = self.selected_report.get() if self.selected_report.get() in PRESETS else "Custom AI report"
         threading.Thread(target=self._worker, args=(folder, instruction, title), daemon=True).start()
@@ -250,19 +252,21 @@ class AIWorkspace(ttk.Frame):
 
             evidence = "\n\n".join(summaries)
             self._set_progress(87, "Generating requested report from the verified evidence summaries…")
+            self._append_output("\\n\\n## Generated report\\n\\n")
             answer = engine.run(
                 instruction + "\n\nUse only evidence below. Cite source filenames for important statements. "
                 "Clearly label unknowns and assumptions. For tables/matrices include a confidence or evidence-strength column where meaningful. "
                 "Do not present estimated confidence as verified accuracy.",
-                evidence, max_tokens=1500
+                evidence, max_tokens=1500, on_token=self._append_output
             )
             self._set_progress(94, "Running independent AI reasoning and quality review…")
+            self._append_output("\\n\\n---\\n## AI reasoning and quality review\\n\\n")
             review = engine.run(
                 "Critically review the proposed deliverable against the supplied evidence summaries. "
                 "Return: overall confidence estimate (0-100), unsupported statements, omissions, contradictions, "
                 "source coverage limitations, and specific corrections. Be conservative; never claim completeness.",
-                "EVIDENCE SUMMARIES:\n" + evidence + "\n\nPROPOSED REPORT:\n" + answer,
-                max_tokens=700
+                "EVIDENCE SUMMARIES:\\n" + evidence + "\\n\\nPROPOSED REPORT:\\n" + answer,
+                max_tokens=700, on_token=self._append_output
             )
             combined = answer + "\n\n---\n## AI reasoning and quality review\n\n" + review
             combined += "\n\n> Confidence values are model estimates, not measured accuracy. Review source documents before operational use."
@@ -292,6 +296,18 @@ class AIWorkspace(ttk.Frame):
             self.activity.see("end")
             self.activity.configure(state="disabled")
         self.after(0, append)
+
+    def _append_output(self, chunk):
+        """Append streamed model output safely from the background worker thread."""
+        if not chunk:
+            return
+        def append():
+            self.output.insert("end", chunk)
+            self.output.see("end")
+        try:
+            self.after(0, append)
+        except RuntimeError:
+            pass
 
     def _complete(self, answer, count, errors, title):
         self.output.delete("1.0", "end")
