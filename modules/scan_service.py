@@ -17,7 +17,7 @@ PROCESSORS = {
     ".pdf": process_pdf,
 }
 SUPPORTED_EXTENSIONS = set(PROCESSORS) | TEXT_EXTENSIONS
-REVIEW_CATEGORIES = {"complex_secret_candidate_review", "private_key_header"}
+REVIEW_CATEGORIES = {"complex_secret_candidate_review", "private_key_header", "fuzzy_credential_label_review"}
 
 
 def scan_folder(input_dir, output_dir, report_dir, progress_callback=None):
