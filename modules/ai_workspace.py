@@ -42,6 +42,7 @@ class AIWorkspace(ttk.Frame):
     def __init__(self, parent):
         super().__init__(parent, padding=18)
         self.folder = tk.StringVar()
+        self.output_folder = tk.StringVar(value=str(Path.home() / "Offline AI Reporter Output"))
         self.selected_report = tk.StringVar(value="IT documentation mind map")
         self.status = tk.StringVar(value=f"Offline model: models/{MODEL_FILENAME} • Ready")
         self.progress = tk.DoubleVar(value=0)
@@ -56,6 +57,12 @@ class AIWorkspace(ttk.Frame):
         ttk.Label(folder_row, text="Documentation root folder").pack(side="left")
         ttk.Entry(folder_row, textvariable=self.folder).pack(side="left", fill="x", expand=True, padx=8)
         ttk.Button(folder_row, text="Browse…", command=self._browse).pack(side="left")
+
+        output_row = ttk.Frame(self)
+        output_row.pack(fill="x", pady=(0, 12))
+        ttk.Label(output_row, text="Report output folder").pack(side="left")
+        ttk.Entry(output_row, textvariable=self.output_folder).pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Button(output_row, text="Browse…", command=self._browse_output).pack(side="left")
 
         split = ttk.Panedwindow(self, orient="horizontal")
         split.pack(fill="x", expand=False, pady=(0, 10))
@@ -114,6 +121,11 @@ class AIWorkspace(ttk.Frame):
         folder = filedialog.askdirectory(title="Select IT procedures documentation root folder")
         if folder:
             self.folder.set(folder)
+
+    def _browse_output(self):
+        folder = filedialog.askdirectory(title="Choose report output folder", initialdir=self.output_folder.get() or str(Path.home()), mustexist=True)
+        if folder:
+            self.output_folder.set(folder)
 
     def _run(self):
         folder = Path(self.folder.get()).expanduser()
@@ -273,8 +285,18 @@ class AIWorkspace(ttk.Frame):
         messagebox.showerror("Offline AI Reporter failed", error)
 
     def _save_output(self, answer, title):
+        output_dir = Path(self.output_folder.get()).expanduser()
+        try:
+            output_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            messagebox.showerror("Output folder unavailable", f"Cannot create or access the selected output folder:\\n{exc}")
+            return
+        safe_name = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in title).strip() or "AI report"
         path = filedialog.asksaveasfilename(
-            title="Save AI report", defaultextension=".html",
+            title="Save AI report",
+            initialdir=str(output_dir),
+            initialfile=safe_name + ".html",
+            defaultextension=".html",
             filetypes=[("Interactive HTML webpage", "*.html"), ("Markdown report", "*.md"), ("Text report", "*.txt")],
         )
         if not path:
@@ -285,4 +307,5 @@ class AIWorkspace(ttk.Frame):
             target.write_text(interactive_html(title, answer), encoding="utf-8")
         else:
             target.write_text(answer, encoding="utf-8")
+        self.output_folder.set(str(target.parent))
         self.status.set(f"Report generated and saved: {path}")
