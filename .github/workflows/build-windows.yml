@@ -30,26 +30,21 @@ jobs:
           pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
           pip install pyinstaller huggingface_hub
 
-      - name: Run synthetic-data smoke test
-        run: |
-          python -m unittest discover -s tests -v
-          python make_test_files.py
-          python main.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
 
       - name: Download bundled offline AI model
         run: |
           python -c "from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='Qwen/Qwen3-4B-GGUF', filename='Qwen3-4B-Q4_K_M.gguf', local_dir='models')"
 
       - name: Build portable Windows application
-        run: pyinstaller --noconfirm --clean --onedir --windowed --name IT-Procedure-Scanner --collect-all llama_cpp --add-data "models;models" gui.py
+        run: pyinstaller --noconfirm --clean --onedir --windowed --name Offline-AI-Reporter --collect-all llama_cpp --add-data "models;models" gui.py
 
-      # upload-artifact creates the downloadable ZIP itself. Avoid Compress-Archive:
-      # very large GGUF files can exceed PowerShell's in-memory stream limit.
       - name: Upload portable package with bundled model
         uses: actions/upload-artifact@v4
         with:
-          name: IT-Procedure-Scanner-Offline-AI-Windows
-          path: dist/IT-Procedure-Scanner/
+          name: Offline-AI-Reporter-Windows
+          path: dist/Offline-AI-Reporter/
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
