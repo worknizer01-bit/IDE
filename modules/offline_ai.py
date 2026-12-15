@@ -28,13 +28,22 @@ class OfflineAI:
             from llama_cpp import Llama
         except ImportError as exc:
             raise RuntimeError("The offline AI runtime is missing. Rebuild or reinstall the complete portable package.") from exc
-        self.llm = Llama(
-            model_path=str(self.model_file),
-            n_ctx=self.n_ctx,
-            n_threads=n_threads or max(2, min(8, (os.cpu_count() or 4) - 1)),
-            n_gpu_layers=0,
-            verbose=False,
-        )
+        try:
+            self.llm = Llama(
+                model_path=str(self.model_file),
+                n_ctx=self.n_ctx,
+                n_threads=n_threads or max(2, min(8, (os.cpu_count() or 4) - 1)),
+                n_gpu_layers=0,
+                verbose=False,
+            )
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 0xC000001D or "0xc000001d" in str(exc).lower():
+                raise RuntimeError(
+                    "The bundled AI runtime uses CPU instructions unsupported by this processor "
+                    "(Windows error 0xC000001D). Install a build made with the generic x86-64 CPU "
+                    "backend; do not use an AVX/AVX2-only runtime."
+                ) from exc
+            raise
 
     def _prompt(self, instruction, source_text):
         return (
