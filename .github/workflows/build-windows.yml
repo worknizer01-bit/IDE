@@ -1,0 +1,47 @@
+name: Build Windows desktop app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "**.py"
+      - "requirements.txt"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install application and packaging dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Run synthetic-data smoke test
+        run: |
+          python make_test_files.py
+          python main.py
+
+      - name: Build Windows executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name IT-Procedure-Scanner gui.py
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: IT-Procedure-Scanner-Windows
+          path: dist/IT-Procedure-Scanner.exe
+          if-no-files-found: error
+          retention-days: 14
