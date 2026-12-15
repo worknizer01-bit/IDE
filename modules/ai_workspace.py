@@ -252,7 +252,7 @@ class AIWorkspace(ttk.Frame):
 
             evidence = "\n\n".join(summaries)
             self._set_progress(87, "Generating requested report from the verified evidence summaries…")
-            self._append_output("\\n\\n## Generated report\\n\\n")
+            self._append_output("\n\n## Generated report\n\n")
             answer = engine.run(
                 instruction + "\n\nUse only evidence below. Cite source filenames for important statements. "
                 "Clearly label unknowns and assumptions. For tables/matrices include a confidence or evidence-strength column where meaningful. "
@@ -260,12 +260,12 @@ class AIWorkspace(ttk.Frame):
                 evidence, max_tokens=1500, on_token=self._append_output
             )
             self._set_progress(94, "Running independent AI reasoning and quality review…")
-            self._append_output("\\n\\n---\\n## AI reasoning and quality review\\n\\n")
+            self._append_output("\n\n---\n## AI reasoning and quality review\n\n")
             review = engine.run(
                 "Critically review the proposed deliverable against the supplied evidence summaries. "
                 "Return: overall confidence estimate (0-100), unsupported statements, omissions, contradictions, "
                 "source coverage limitations, and specific corrections. Be conservative; never claim completeness.",
-                "EVIDENCE SUMMARIES:\\n" + evidence + "\\n\\nPROPOSED REPORT:\\n" + answer,
+                "EVIDENCE SUMMARIES:\n" + evidence + "\n\nPROPOSED REPORT:\n" + answer,
                 max_tokens=700, on_token=self._append_output
             )
             combined = answer + "\n\n---\n## AI reasoning and quality review\n\n" + review
