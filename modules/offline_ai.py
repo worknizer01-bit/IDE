@@ -1,4 +1,4 @@
-"""Offline local LLM runtime. No network calls are made by this module."""
+"""Offline local LLM runtime with strict context-window budgeting."""
 from pathlib import Path
 import os
 
@@ -19,6 +19,7 @@ def model_path():
 class OfflineAI:
     def __init__(self, model_file=None, n_ctx=8192, n_threads=None):
         self.model_file = Path(model_file) if model_file else model_path()
+        self.n_ctx = int(n_ctx)
         if not self.model_file.is_file():
             raise FileNotFoundError(
                 f"Offline AI model not found: {self.model_file}. Extract the complete portable package, including its models folder."
@@ -29,14 +30,14 @@ class OfflineAI:
             raise RuntimeError("The offline AI runtime is missing. Rebuild or reinstall the complete portable package.") from exc
         self.llm = Llama(
             model_path=str(self.model_file),
-            n_ctx=n_ctx,
+            n_ctx=self.n_ctx,
             n_threads=n_threads or max(2, min(8, (os.cpu_count() or 4) - 1)),
             n_gpu_layers=0,
             verbose=False,
         )
 
-    def run(self, instruction, source_text, max_tokens=1800):
-        prompt = (
+    def _prompt(self, instruction, source_text):
+        return (
             "You are an experienced IT documentation analyst. Work only from the supplied source. "
             "Do not invent systems, owners, approvals, IP addresses, credentials, or process steps. "
             "Mark missing information as 'Not specified'. Preserve important distinctions and identify assumptions. "
@@ -46,6 +47,29 @@ class OfflineAI:
             f"SOURCE DOCUMENTATION:\n{source_text}\n\n"
             "Provide the requested deliverable now. /no_think"
         )
+
+    def run(self, instruction, source_text, max_tokens=1200):
+        """Run within the actual model context, shrinking source safely if needed."""
+        source = str(source_text or "")
+        max_tokens = max(128, min(int(max_tokens), self.n_ctx - 1024))
+        reserve = 384  # chat-template and tokenizer-boundary safety margin
+        while True:
+            prompt = self._prompt(instruction, source)
+            token_count = len(self.llm.tokenize(prompt.encode("utf-8"), add_bos=True))
+            available = self.n_ctx - max_tokens - reserve
+            if token_count <= available:
+                break
+            if not source:
+                raise ValueError(
+                    f"Prompt needs {token_count + max_tokens + reserve} tokens but model context is {self.n_ctx}. "
+                    "Shorten the task instructions or use a model with a larger context window."
+                )
+            # Shrink source by token-aware proportion; keep at least one reduction step.
+            ratio = max(0.1, min(0.8, available / max(token_count, 1) * 0.88))
+            new_length = int(len(source) * ratio)
+            if new_length >= len(source):
+                new_length = len(source) - 1
+            source = source[:max(0, new_length)]
         result = self.llm.create_chat_completion(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.2,
