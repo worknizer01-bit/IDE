@@ -175,12 +175,13 @@ class AnalyzerApp(tk.Tk):
 
     def _start_scan(self):
         source = Path(self.source_var.get()).expanduser()
-        output_text = self.output_var.get().strip()\n        if not output_text:\n            messagebox.showerror("Output folder required", "Choose an output folder.")\n            return\n        output = Path(output_text).expanduser()
+        output_text = self.output_var.get().strip()
+        if not output_text:
+            messagebox.showerror("Output folder required", "Choose an output folder.")
+            return
+        output = Path(output_text).expanduser()
         if not source.is_dir():
             messagebox.showerror("Source folder required", "Choose an existing source folder first.")
-            return
-        if not output:
-            messagebox.showerror("Output folder required", "Choose an output folder.")
             return
         source_resolved = source.resolve()
         output_resolved = output.resolve()
