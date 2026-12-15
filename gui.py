@@ -6,6 +6,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from modules.scan_service import scan_folder
+from modules.ai_workspace import AIWorkspace
 
 
 APP_TITLE = "IT Procedures Documentation Analyzer"
@@ -73,12 +74,15 @@ class AnalyzerApp(tk.Tk):
         self.overview_tab = ttk.Frame(self.tabs, padding=20)
         self.findings_tab = ttk.Frame(self.tabs, padding=16)
         self.history_tab = ttk.Frame(self.tabs, padding=16)
+        self.ai_tab = ttk.Frame(self.tabs, padding=0)
         self.tabs.add(self.overview_tab, text="Overview & Scan")
         self.tabs.add(self.findings_tab, text="Findings")
         self.tabs.add(self.history_tab, text="Scan History")
+        self.tabs.add(self.ai_tab, text="Offline AI Tasks")
         self._build_overview()
         self._build_findings()
         self._build_history()
+        AIWorkspace(self.ai_tab).pack(fill="both", expand=True)
 
         footer = ttk.Frame(self, padding=(24, 0, 24, 14))
         footer.pack(fill="x")
