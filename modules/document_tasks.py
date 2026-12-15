@@ -1,9 +1,12 @@
-"""Local extraction helpers for offline AI documentation tasks."""
+"""Local extraction helpers for offline AI reporting."""
 from pathlib import Path
 from .credential_scanner import sanitize_text
 import xml.etree.ElementTree as ET
 
-SUPPORTED = {".docx", ".xlsx", ".xlsm", ".pptx", ".pdf", ".xml", ".txt", ".md", ".csv", ".log", ".ini", ".cfg", ".json", ".yaml", ".yml"}
+SUPPORTED = {
+    ".docx", ".xlsx", ".xlsm", ".pptx", ".pdf", ".xml", ".txt", ".md",
+    ".csv", ".log", ".ini", ".cfg", ".json", ".yaml", ".yml",
+}
 
 
 def extract_file(path):
@@ -11,8 +14,8 @@ def extract_file(path):
     ext = path.suffix.lower()
     if ext == ".pdf":
         import fitz
-        doc = fitz.open(path)
-        return "\n".join(page.get_text() for page in doc)
+        with fitz.open(path) as doc:
+            return "\n".join(page.get_text() for page in doc)
     if ext == ".docx":
         from docx import Document
         doc = Document(path)
@@ -26,15 +29,17 @@ def extract_file(path):
     if ext in {".xlsx", ".xlsm"}:
         from openpyxl import load_workbook
         wb = load_workbook(path, read_only=True, data_only=True)
-        lines = []
-        for ws in wb.worksheets:
-            lines.append(f"## Sheet: {ws.title}")
-            for row in ws.iter_rows(values_only=True):
-                vals = [str(v) for v in row if v is not None]
-                if vals:
-                    lines.append(" | ".join(vals))
-        wb.close()
-        return "\n".join(lines)
+        try:
+            lines = []
+            for ws in wb.worksheets:
+                lines.append(f"## Sheet: {ws.title}")
+                for row in ws.iter_rows(values_only=True):
+                    vals = [str(v) for v in row if v is not None]
+                    if vals:
+                        lines.append(" | ".join(vals))
+            return "\n".join(lines)
+        finally:
+            wb.close()
     if ext == ".pptx":
         from pptx import Presentation
         prs = Presentation(path)
@@ -51,26 +56,39 @@ def extract_file(path):
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def collect_folder_text(folder, max_chars=26000, progress=None):
+def iter_folder_documents(folder, progress=None):
+    """Yield independently extracted, secret-masked documents; never concatenate the whole tree."""
     folder = Path(folder)
-    files = [p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED]
-    chunks, used = [], 0
+    files = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED)
     for index, path in enumerate(files, 1):
+        relative = str(path.relative_to(folder))
         if progress:
-            progress(index, len(files), str(path.relative_to(folder)))
+            progress(index, len(files), relative)
         try:
-            text = extract_file(path)
-            # Mask likely secrets before any document text reaches the local language model.
-            text, _ = sanitize_text(text)
+            extracted = extract_file(path)
+            masked, _ = sanitize_text(extracted)
+            if masked.strip():
+                yield {"path": relative, "text": masked, "error": ""}
+            else:
+                yield {"path": relative, "text": "", "error": "No extractable text"}
         except Exception as exc:
-            chunks.append(f"\n[EXTRACTION ERROR: {path.name}: {type(exc).__name__}]\n")
+            yield {"path": relative, "text": "", "error": f"{type(exc).__name__}: {exc}"}
+
+
+def collect_folder_text(folder, max_chars=26000, progress=None):
+    """Backward-compatible bounded collector. Prefer iter_folder_documents for AI tasks."""
+    chunks, used, count = [], 0, 0
+    for item in iter_folder_documents(folder, progress=progress):
+        count += 1
+        if item["error"]:
+            chunks.append(f"\n[EXTRACTION ISSUE: {item['path']}: {item['error']}]")
             continue
         remaining = max_chars - used
         if remaining <= 0:
             break
-        chunk = f"\n\n===== FILE: {path.relative_to(folder)} =====\n{text[:remaining]}\n"
+        chunk = f"\n\n===== FILE: {item['path']} =====\n{item['text'][:remaining]}\n"
         chunks.append(chunk)
         used += len(chunk)
     if not chunks:
         raise ValueError("No supported documents were found in the selected folder.")
-    return "\n".join(chunks), len(files)
+    return "\n".join(chunks), count
