@@ -82,6 +82,43 @@ def scan_text(value):
             break
     return sorted(categories)
 
+def find_candidates(value):
+    """Return exact candidate strings and their character offsets in one text unit."""
+    if not isinstance(value, str) or not value:
+        return []
+    candidates = []
+    seen = set()
+
+    def add(start, end, category):
+        if end <= start:
+            return
+        candidate = value[start:end].strip()
+        if not candidate:
+            return
+        key = (start, end, category)
+        if key not in seen:
+            seen.add(key)
+            candidates.append({"candidate": candidate, "start": start, "end": end, "category": category})
+
+    for match in LABEL_RE.finditer(value):
+        label = match.group("label").lower()
+        category = next((key for key, pattern in LABELS.items()
+                         if re.fullmatch(pattern, label, re.I)), "credential")
+        add(*match.span("value"), category)
+    for match in ASSIGNMENT_RE.finditer(value):
+        add(*match.span("value"), "credential_value")
+    for match in FUZZY_ASSIGNMENT_RE.finditer(value):
+        label = re.sub(r"[^a-z]", "", match.group("label").lower())
+        if any(difflib.SequenceMatcher(None, label, known).ratio() >= 0.82 for known in FUZZY_LABELS):
+            add(*match.span("value"), "fuzzy_credential_label_review")
+    for category, pattern in KNOWN_PATTERNS.items():
+        for match in pattern.finditer(value):
+            add(*match.span(), category)
+    for match in re.finditer(r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+={}\\[\\]:;,.?~-]{12,128}(?![A-Za-z0-9])", value):
+        if _complex_secret(match.group()):
+            add(*match.span(), "complex_secret_candidate_review")
+    return sorted(candidates, key=lambda item: (item["start"], item["end"]))
+
 def sanitize_text(value):
     if not isinstance(value, str):
         return value, []
