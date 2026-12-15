@@ -1,6 +1,6 @@
 # IT Procedures Documentation Analyzer
 
-A local Windows desktop utility that scans procedure-related Word and Excel documents for common credential-like patterns, writes sanitized copies, and produces a CSV audit report.
+A local Windows desktop utility that recursively scans IT procedure documentation for credential-like content, writes sanitized copies where supported, and produces a CSV audit report.
 
 ## Desktop application
 
@@ -37,7 +37,9 @@ Codespaces may not provide a desktop display for Tkinter. The Windows Actions bu
    - `reports/scan_history.json` — recent scan summaries.
 3. Click **Start Scan**. Original files are not modified.
 
-Supported file types: `.xlsx`, `.xlsm`, and `.docx`. Subfolders are included.
+Supported file types: `.xlsx`, `.xlsm`, `.docx`, `.pptx`, `.pdf`, `.xml`, `.txt`, `.csv`, `.tsv`, `.json`, `.yaml`, `.yml`, `.ini`, `.conf`, `.config`, `.properties`, `.log`, `.md`, `.html`, `.sql`, `.ps1`, `.bat`, `.cmd`, `.sh`, `.env`, `.toml`, `.java`, `.py`, `.js`, `.ts`, `.cs`, `.vbs`, `.reg`, and `.rdp`. Subfolders are included.
+
+Detection uses tolerant credential labels (including credential/cred./password/passphrase/secret/token/key variants), known token formats, connection-string patterns, and a complexity/entropy heuristic for possible standalone secrets. Complex standalone strings are flagged for manual review to limit false positives.
 
 ## Safety and limitations
 
@@ -45,10 +47,12 @@ Supported file types: `.xlsx`, `.xlsm`, and `.docx`. Subfolders are included.
 - Do not commit or upload real corporate documents, credentials, network diagrams, or infrastructure details unless your organization has explicitly approved that processing location and workflow.
 - The desktop app processes selected files locally. Still follow your organization's rules for local software and data handling.
 - A portable executable may be blocked by AppLocker, WDAC, antivirus, or other company controls. Obtain IT approval; do not attempt to bypass those controls.
-- This is a prototype, not a security-certified DLP tool. Pattern matching can miss secrets and can produce false positives.
+- This is a prototype, not a security-certified DLP tool. Pattern matching can miss secrets and can produce false positives. `NO_PATTERN_MATCH` means only that no configured rule matched; it does not mean the file is clean. `REVIEW_REQUIRED` needs human validation. `UNSCANNED_ERROR` means the file was not scanned.
 - A zero-match result does not prove a file is clean.
-- Scanning covers worksheet string cells/comments and Word paragraphs, tables, headers, and footers. It does not cover OCR/images, embedded files, Word comments, hyperlinks, metadata, or every secret format.
-- Private-key detection flags the header-containing text unit; it does not guarantee removal of an entire multi-paragraph key block. Do not rely on this prototype to sanitize private keys.
+- Excel scanning covers cell text and comments; Word scanning covers paragraphs, tables, headers and footers; PowerPoint scanning covers slide text and tables; PDF scanning covers selectable text spans; text/XML scanning covers text lines. OCR/images, embedded files, comments, hyperlinks, metadata, and every secret format are not covered. Scanned/image-only PDFs need OCR and are not inspected.
+- Private-key headers and complex standalone strings require manual review. The scanner does not guarantee safe removal of complete multi-line private-key blocks.
 - Word paragraph redaction may affect run-level formatting.
+
+Legacy binary Office formats (`.doc`, `.xls`, `.ppt`), macro-enabled PowerPoint, archives, and image OCR are not supported in this build. Corrupt, password-protected, or unsupported files are recorded as `UNSCANNED_ERROR`, never as clean.
 
 Review every sanitized output before downstream use.
