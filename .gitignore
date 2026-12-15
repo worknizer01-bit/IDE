@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.pem
+*.key
+secrets/
+credentials/
+input/*
+!input/.gitkeep
+output/*
+!output/.gitkeep
+reports/*
+!reports/.gitkeep
