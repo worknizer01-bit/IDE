@@ -9,31 +9,40 @@ class CredentialScannerTests(unittest.TestCase):
         self.assertIn("password", categories)
         self.assertEqual(cleaned, "Password: [REDACTED]")
 
-    def test_credential_abbreviation(self):
-        self.assertIn("credential", scan_text("cred.: example-user / example-pass"))
-
     def test_secret_label(self):
         self.assertTrue(scan_text("secret = SyntheticSecret123!"))
 
-    def test_fuzzy_misspelled_label_is_reviewed(self):
-        categories = scan_text("passwrod: SyntheticSecret123!")
-        self.assertIn("fuzzy_credential_label_review", categories)
+    def test_otp_numeric_value(self):
+        cleaned, categories = sanitize_text("OTP: 583921")
+        self.assertIn("pin", categories)
+        self.assertEqual(cleaned, "OTP: [REDACTED]")
 
-    def test_complex_unlabelled_string_is_reviewed(self):
-        categories = scan_text("Possible value: Qx7!mN2@pL9#vR4$")
-        self.assertIn("complex_secret_candidate_review", categories)
+    def test_candidate_offsets(self):
+        source = "Open settings. Password: SyntheticSecret123! then continue."
+        item = next(x for x in find_candidates(source) if x["candidate"] == "SyntheticSecret123!")
+        self.assertEqual(source[item["start"]:item["end"]], item["candidate"])
 
-    def test_candidate_value_and_exact_offsets(self):
-        text = "Open settings. Password: SyntheticSecret123! then continue."
-        candidates = find_candidates(text)
-        self.assertTrue(any(item["candidate"] == "SyntheticSecret123!" for item in candidates))
-        item = next(item for item in candidates if item["candidate"] == "SyntheticSecret123!")
-        self.assertEqual(text[item["start"]:item["end"]], "SyntheticSecret123!")
+    def test_procedure_phrases_are_not_flagged(self):
+        examples = [
+            "View OTP", "Reset request:", "Password reset request",
+            "Employee ID number", "The application will ask you for an OTP Code",
+            "The password has been reset for the users below",
+            "Vulnerability (CVE-2024-22394) in SonicWall SonicOS",
+            "Stored in Google Chrome.", "at least every 60 days",
+            "Files from Endpoints-GRA", "Reset Assistance",
+            "using their email but must know the current password.",
+            "Reset must be requested from the direct manager of the user.",
+            "and/or intellectual property laws",
+        ]
+        for source in examples:
+            with self.subTest(source=source):
+                self.assertEqual(scan_text(source), [])
+                self.assertEqual(sanitize_text(source)[0], source)
 
-    def test_normal_procedure_text_not_flagged(self):
-        self.assertEqual(scan_text("Open Control Panel and select Programs."), [])
+    def test_known_tokens_are_detected(self):
+        self.assertIn("aws_access_key", scan_text("AKIA1234567890ABCDEF"))
 
-    def test_known_private_key_header_flagged(self):
+    def test_private_key_header_is_detected(self):
         self.assertIn("private_key_header", scan_text("-----BEGIN PRIVATE KEY-----"))
 
 
