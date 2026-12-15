@@ -142,13 +142,10 @@ class AnalyzerApp(tk.Tk):
         ttk.Label(
             note,
             text=(
-                "• Supported files: .xlsx, .xlsm and .docx. All nested subfolders are included.
-"
-                "• Original documents are never changed; sanitized copies are written to the output folder.
-"
-                "• A zero-match result does not prove a document is free of credentials.
-"
-                "• Review sanitized copies before sharing or relying on them. This is a pattern-based prototype."
+                "• Supported files: .xlsx, .xlsm, .docx, .pptx, .pdf, XML and common text/config files. Nested subfolders are included.\\n"
+                "• Original documents are never changed; sanitized copies are written to the output folder.\\n"
+                "• NO_PATTERN_MATCH is not a clean bill of health. REVIEW_REQUIRED needs a human check; UNSCANNED_ERROR means the file was not inspected.\\n"
+                "• PDF image-only pages, embedded objects, OCR, and legacy Office files are not covered. Review every output before use."
             ),
             justify="left",
             wraplength=950,
