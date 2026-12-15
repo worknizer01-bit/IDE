@@ -34,7 +34,7 @@ KNOWN_PATTERNS = {
     "bearer_token": re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{12,}"),
 }
 FUZZY_LABELS = ("password", "passwd", "credential", "credentials", "secret", "token", "apikey", "clientsecret", "privatekey", "passphrase")
-FUZZY_ASSIGNMENT_RE = re.compile(r"(?i)\\b(?P<label>[a-z][a-z_-]{4,20})\\b\\s*(?:[:=]|\\bis\\b)\\s*(?P<value>[^\\r\\n,;]{3,180})")
+FUZZY_ASSIGNMENT_RE = re.compile(r"(?i)\b(?P<label>[a-z][a-z_-]{4,20})\b\s*(?:[:=]|\bis\b)\s*(?P<value>[^\r\n,;]{3,180})")
 
 PLACEHOLDERS = {
     "yourpassword", "your_password", "passwordhere", "changeme",
