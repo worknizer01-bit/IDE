@@ -41,7 +41,7 @@ jobs:
           python -c "from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='Qwen/Qwen3-4B-GGUF', filename='Qwen3-4B-Q4_K_M.gguf', local_dir='models')"
 
       - name: Build portable Windows application
-        run: pyinstaller --noconfirm --clean --onedir --windowed --name IT-Procedure-Scanner --add-data "models;models" gui.py
+        run: pyinstaller --noconfirm --clean --onedir --windowed --name IT-Procedure-Scanner --collect-all llama_cpp --add-data "models;models" gui.py
 
       - name: Package portable application with model
         shell: pwsh
