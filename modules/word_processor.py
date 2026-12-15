@@ -76,32 +76,43 @@ def _scan_xml_word_package(source, destination):
 
 
 def _scan_legacy_with_converter(source, destination):
-    """Use an approved local converter if available for genuine legacy .doc files."""
-    converter = shutil.which("antiword")
-    if converter:
-        result = subprocess.run([converter, str(source)], capture_output=True, text=True, timeout=90)
-        extracted = result.stdout
-    else:
-        office = shutil.which("soffice") or shutil.which("libreoffice")
-        if not office:
-            raise ValueError("Not a valid DOCX ZIP package; legacy DOC conversion tool (antiword/LibreOffice) not installed")
+    """Convert genuine legacy Word documents locally when an installed converter is available."""
+    office = shutil.which("soffice") or shutil.which("libreoffice")
+    if office:
         with tempfile.TemporaryDirectory() as temp:
-            subprocess.run([office, "--headless", "--convert-to", "txt:Text", "--outdir", temp, str(source)],
-                           capture_output=True, timeout=120, check=True)
-            txt = Path(temp) / (source.stem + ".txt")
-            extracted = txt.read_text(encoding="utf-8", errors="replace") if txt.exists() else ""
-    findings = []
-    for index, line in enumerate(extracted.splitlines(), 1):
-        cleaned, categories = sanitize_text(line)
-        if categories:
-            candidates = find_candidates(line)
-            findings.append({
-                "location": f"legacy DOC extracted text line {index}",
-                "categories": categories,
-                "candidates": candidates,
-            })
-    # Do not produce a falsely "sanitized" DOC file: converted text is only evidence.
-    raise ValueError("Legacy DOC text was extracted but cannot be safely redacted in-place; manual conversion/review required")
+            converted = subprocess.run(
+                [office, "--headless", "--convert-to", "docx", "--outdir", temp, str(source)],
+                capture_output=True, text=True, timeout=120,
+            )
+            converted_path = Path(temp) / (source.stem + ".docx")
+            if converted.returncode == 0 and converted_path.is_file():
+                return _scan_xml_word_package(converted_path, destination)
+
+    # Optional Microsoft Word COM fallback (Windows + locally installed Word).
+    if __import__("sys").platform == "win32":
+        try:
+            import win32com.client
+            with tempfile.TemporaryDirectory() as temp:
+                converted_path = Path(temp) / (source.stem + "_converted.docx")
+                word = win32com.client.DispatchEx("Word.Application")
+                word.Visible = False
+                word.DisplayAlerts = 0
+                try:
+                    doc = word.Documents.Open(str(source.resolve()), ReadOnly=True, AddToRecentFiles=False)
+                    try:
+                        doc.SaveAs2(str(converted_path), FileFormat=16)
+                    finally:
+                        doc.Close(False)
+                finally:
+                    word.Quit()
+                if converted_path.is_file():
+                    return _scan_xml_word_package(converted_path, destination)
+        except Exception as exc:
+            raise ValueError(f"Legacy Word conversion failed: {type(exc).__name__}") from exc
+
+    raise ValueError(
+        "File is not a valid DOCX package. To scan legacy DOC content, install/use LibreOffice or Microsoft Word locally."
+    )
 
 
 def process_word(source: Path, destination: Path):
