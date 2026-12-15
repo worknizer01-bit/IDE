@@ -57,8 +57,8 @@ class OfflineAI:
             "Provide the requested deliverable now. /no_think"
         )
 
-    def run(self, instruction, source_text, max_tokens=1200):
-        """Run within the actual model context, shrinking source safely if needed."""
+    def run(self, instruction, source_text, max_tokens=1200, on_token=None):
+        """Run within the actual model context; optionally stream generated text chunks."""
         source = str(source_text or "")
         max_tokens = max(128, min(int(max_tokens), self.n_ctx - 1024))
         reserve = 384  # chat-template and tokenizer-boundary safety margin
@@ -73,15 +73,29 @@ class OfflineAI:
                     f"Prompt needs {token_count + max_tokens + reserve} tokens but model context is {self.n_ctx}. "
                     "Shorten the task instructions or use a model with a larger context window."
                 )
-            # Shrink source by token-aware proportion; keep at least one reduction step.
             ratio = max(0.1, min(0.8, available / max(token_count, 1) * 0.88))
             new_length = int(len(source) * ratio)
             if new_length >= len(source):
                 new_length = len(source) - 1
             source = source[:max(0, new_length)]
-        result = self.llm.create_chat_completion(
+
+        kwargs = dict(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.2,
             max_tokens=max_tokens,
         )
-        return result["choices"][0]["message"]["content"].strip()
+        if on_token is None:
+            result = self.llm.create_chat_completion(**kwargs)
+            return result["choices"][0]["message"]["content"].strip()
+
+        pieces = []
+        for chunk in self.llm.create_chat_completion(**kwargs, stream=True):
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+            piece = delta.get("content") or ""
+            if piece:
+                pieces.append(piece)
+                on_token(piece)
+        return "".join(pieces).strip()
