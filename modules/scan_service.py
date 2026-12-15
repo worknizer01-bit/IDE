@@ -57,23 +57,38 @@ def scan_folder(input_dir, output_dir, report_dir, progress_callback=None):
                 for item in findings:
                     categories = item["categories"]
                     review = bool(REVIEW_CATEGORIES.intersection(categories))
-                    rows.append({
-                        "file": str(relative),
-                        "location": item["location"],
-                        "categories": "; ".join(categories),
-                        "status": "REVIEW_REQUIRED" if review else "REDACTED",
-                    })
+                    candidates = item.get("candidates", [])
+                    if candidates and isinstance(candidates[0], dict):
+                        candidate_items = candidates
+                    else:
+                        candidate_items = [{
+                            "candidate": item.get("candidate_credential", ""),
+                            "start": None, "end": None,
+                        }]
+                    for candidate in candidate_items:
+                        exact_location = item.get("candidate_location") or item["location"]
+                        if candidate.get("start") is not None:
+                            exact_location = f"{item['location']} characters {candidate['start'] + 1}-{candidate['end']}"
+                        rows.append({
+                            "file": str(relative),
+                            "location": item["location"],
+                            "candidate_location": exact_location,
+                            "candidate_credential": candidate.get("candidate", ""),
+                            "categories": "; ".join(categories),
+                            "status": "REVIEW_REQUIRED" if review else "REDACTED",
+                        })
             else:
                 rows.append({
-                    "file": str(relative), "location": "", "categories": "",
+                    "file": str(relative), "location": "", "candidate_location": "",
+                    "candidate_credential": "", "categories": "",
                     "status": "NO_PATTERN_MATCH",
                 })
             state = "completed"
         except Exception as exc:
             failed += 1
             rows.append({
-                "file": str(relative), "location": "",
-                "categories": "",
+                "file": str(relative), "location": "", "candidate_location": "",
+                "candidate_credential": "", "categories": "",
                 "status": f"UNSCANNED_ERROR: {type(exc).__name__}",
             })
             state = "failed"
@@ -82,7 +97,7 @@ def scan_folder(input_dir, output_dir, report_dir, progress_callback=None):
 
     report_path = report_dir / "security_audit_report.csv"
     with report_path.open("w", newline="", encoding="utf-8-sig") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["file", "location", "categories", "status"])
+        writer = csv.DictWriter(handle, fieldnames=["file", "location", "candidate_location", "candidate_credential", "categories", "status"])
         writer.writeheader()
         writer.writerows(rows)
 
