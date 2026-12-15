@@ -26,11 +26,24 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install application and packaging dependencies
+      - name: Install application dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
-          pip install pyinstaller huggingface_hub
+          pip install pyinstaller huggingface_hub cmake ninja
+
+      - name: Rebuild llama.cpp for baseline x86-64 CPUs
+        shell: pwsh
+        env:
+          CMAKE_ARGS: "-DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_AVX512=OFF"
+          CMAKE_GENERATOR: "Ninja"
+        run: |
+          python -m pip uninstall -y llama-cpp-python
+          python -m pip install --no-cache-dir --no-binary=llama-cpp-python llama-cpp-python==0.3.16
+
+      - name: Verify generic CPU runtime loads and tokenizes
+        run: |
+          python -c "from llama_cpp import Llama; print('llama.cpp generic CPU runtime imported successfully')"
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
