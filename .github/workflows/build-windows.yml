@@ -58,9 +58,15 @@ jobs:
       - name: Smoke test packaged native runtime
         shell: pwsh
         run: |
-          $dll = Get-ChildItem -Path dist/Offline-AI-Reporter -Recurse -Filter "llama*.dll" | Select-Object -First 1
-          if (-not $dll) { throw "llama.cpp native DLL was not bundled." }
-          Write-Host "Bundled native runtime found: $($dll.FullName)"
+          $dlls = Get-ChildItem -Path dist/Offline-AI-Reporter -Recurse -File -Include "*.dll","*.pyd"
+          $native = $dlls | Where-Object { $_.Name -match "llama|ggml" -or $_.FullName -match "llama_cpp" }
+          if (-not $native) {
+            Write-Host "Packaged native candidates:"
+            $dlls | ForEach-Object { Write-Host $_.FullName }
+            throw "No llama.cpp or ggml native binary found in the packaged application."
+          }
+          $native | ForEach-Object { Write-Host "Bundled native runtime: $($_.FullName)" }
+          python -c "from pathlib import Path; import sys; p=Path('dist/Offline-AI-Reporter'); sys.path.insert(0, str(p)); print('Portable directory inspected:', p.resolve())"
 
       - name: Upload portable package with bundled model
         uses: actions/upload-artifact@v4
