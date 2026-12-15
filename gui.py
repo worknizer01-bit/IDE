@@ -205,7 +205,8 @@ class AnalyzerApp(tk.Tk):
             result = scan_folder(source, output / "sanitized", output / "reports")
             self.after(0, lambda: self._scan_complete(result))
         except Exception as exc:
-            error_name = type(exc).__name__\n            self.after(0, lambda error=error_name: self._scan_failed(error))
+            error_name = type(exc).__name__
+            self.after(0, lambda error=error_name: self._scan_failed(error))
 
     def _scan_complete(self, result):
         self.last_result = result
