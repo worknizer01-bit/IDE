@@ -1,3 +1,4 @@
+import difflib
 import math
 import re
 from collections import Counter
@@ -32,6 +33,9 @@ KNOWN_PATTERNS = {
     "connection_string": re.compile(r"(?i)(?:server|data source|host)=[^;\r\n]+;[^\r\n]*\b(?:password|pwd)=[^;\r\n]+"),
     "bearer_token": re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{12,}"),
 }
+FUZZY_LABELS = ("password", "passwd", "credential", "credentials", "secret", "token", "apikey", "clientsecret", "privatekey", "passphrase")
+FUZZY_ASSIGNMENT_RE = re.compile(r"(?i)\\b(?P<label>[a-z][a-z_-]{4,20})\\b\\s*(?:[:=]|\\bis\\b)\\s*(?P<value>[^\\r\\n,;]{3,180})")
+
 PLACEHOLDERS = {
     "yourpassword", "your_password", "passwordhere", "changeme",
     "replace_me", "redacted", "********", "xxxxxxxx", "example",
@@ -66,6 +70,10 @@ def scan_text(value):
             categories.add(category)
     for match in ASSIGNMENT_RE.finditer(value):
         categories.add("credential_value")
+    for match in FUZZY_ASSIGNMENT_RE.finditer(value):
+        label = re.sub(r"[^a-z]", "", match.group("label").lower())
+        if any(difflib.SequenceMatcher(None, label, known).ratio() >= 0.82 for known in FUZZY_LABELS):
+            categories.add("fuzzy_credential_label_review")
     # Standalone complex strings are a review signal; they are not proof of
     # a password. The UI/report labels them separately for human validation.
     for token in re.findall(r"(?<![A-Za-z0-9])[A-Za-z0-9!@#$%^&*()_+={}\[\]:;,.?~-]{12,128}(?![A-Za-z0-9])", value):
@@ -89,6 +97,10 @@ def sanitize_text(value):
                 start, end = match.span()
             if end > start:
                 spans.append((start, end))
+    for match in FUZZY_ASSIGNMENT_RE.finditer(value):
+        label = re.sub(r"[^a-z]", "", match.group("label").lower())
+        if any(difflib.SequenceMatcher(None, label, known).ratio() >= 0.82 for known in FUZZY_LABELS):
+            spans.append(match.span("value"))
     # Redact only candidate strings with high complexity, not the surrounding
     # instructions. This is intentionally review-oriented, not certified DLP.
     if "complex_secret_candidate_review" in categories:
