@@ -33,12 +33,12 @@ def _mindmap_html(source):
     if arrow_mode:
         for line in lines:
             node = root
-            parts = re.split(r"\\s*->\\s*", line.strip().lstrip("-* "))
+            parts = re.split(r"\s*->\s*", line.strip().lstrip("-* "))
             for part in parts:
-                part = re.sub(r"^root\\s*<<root>>", "", part, flags=re.I).strip()
+                part = re.sub(r"^root\s*<<root>>", "", part, flags=re.I).strip()
                 if not part or part.lower() == "root":
                     continue
-                part = re.sub(r"^[\\w.-]+\\s*:\\s*", "", part).strip()
+                part = re.sub(r"^[\w.-]+\s*:\s*", "", part).strip()
                 child = next((item for item in node["children"] if item["label"] == part), None)
                 if child is None:
                     child = {"label": part, "children": []}
@@ -48,7 +48,7 @@ def _mindmap_html(source):
         stack = [(-1, root)]
         for line in lines:
             indent = len(line) - len(line.lstrip())
-            label = re.sub(r"^root\\s*<<root>>", "", line.strip(), flags=re.I).strip()
+            label = re.sub(r"^root\s*<<root>>", "", line.strip(), flags=re.I).strip()
             if not label or label.lower() == "root":
                 continue
             while len(stack) > 1 and stack[-1][0] >= indent:
@@ -70,10 +70,10 @@ def _markdown_html(text):
     """Small safe Markdown renderer for headings, paragraphs, lists, code and mind maps."""
     def inline(value):
         value = html.escape(value)
-        value = re.sub(r"\\*\\*(.+?)\\*\\*", r"<strong>\\1</strong>", value)
-        value = re.sub(r"\\*(.+?)\\*", r"<em>\\1</em>", value)
+        value = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", value)
+        value = re.sub(r"\*(.+?)\*", r"<em>\1</em>", value)
         return value
-    lines = text.replace("\\r", "").split("\\n")
+    lines = text.replace("\r", "").split("\n")
     output, paragraph, list_type = [], [], None
 
     def flush_paragraph():
@@ -90,43 +90,43 @@ def _markdown_html(text):
     i = 0
     while i < len(lines):
         line = lines[i]
-        if re.match(r"^\\s*```mermaid\\b", line, re.I):
+        if re.match(r"^\s*```mermaid\b", line, re.I):
             flush_paragraph()
             close_list()
             block = []
             i += 1
-            while i < len(lines) and not re.match(r"^\\s*```\\s*$", lines[i]):
+            while i < len(lines) and not re.match(r"^\s*```\s*$", lines[i]):
                 block.append(lines[i])
                 i += 1
-            output.append(_mindmap_html("\\n".join(block)))
-        elif re.match(r"^\\s*```", line):
+            output.append(_mindmap_html("\n".join(block)))
+        elif re.match(r"^\s*```", line):
             flush_paragraph()
             close_list()
             block = []
             i += 1
-            while i < len(lines) and not re.match(r"^\\s*```\\s*$", lines[i]):
+            while i < len(lines) and not re.match(r"^\s*```\s*$", lines[i]):
                 block.append(lines[i])
                 i += 1
-            output.append("<pre><code>" + html.escape("\\n".join(block)) + "</code></pre>")
-        elif re.match(r"^#{1,4}\\s+", line):
+            output.append("<pre><code>" + html.escape("\n".join(block)) + "</code></pre>")
+        elif re.match(r"^#{1,4}\s+", line):
             flush_paragraph()
             close_list()
             level = len(line) - len(line.lstrip("#"))
-            output.append(f"<h{level}>" + inline(re.sub(r"^#{1,4}\\s+", "", line)) + f"</h{level}>")
-        elif re.match(r"^\\s*[-*]\\s+", line):
+            output.append(f"<h{level}>" + inline(re.sub(r"^#{1,4}\s+", "", line)) + f"</h{level}>")
+        elif re.match(r"^\s*[-*]\s+", line):
             flush_paragraph()
             if list_type != "ul":
                 close_list()
                 output.append("<ul>")
                 list_type = "ul"
-            output.append("<li>" + inline(re.sub(r"^\\s*[-*]\\s+", "", line)) + "</li>")
-        elif re.match(r"^\\s*\\d+[.)]\\s+", line):
+            output.append("<li>" + inline(re.sub(r"^\s*[-*]\s+", "", line)) + "</li>")
+        elif re.match(r"^\s*\d+[.)]\s+", line):
             flush_paragraph()
             if list_type != "ol":
                 close_list()
                 output.append("<ol>")
                 list_type = "ol"
-            output.append("<li>" + inline(re.sub(r"^\\s*\\d+[.)]\\s+", "", line)) + "</li>")
+            output.append("<li>" + inline(re.sub(r"^\s*\d+[.)]\s+", "", line)) + "</li>")
         elif not line.strip():
             flush_paragraph()
             close_list()
@@ -136,7 +136,7 @@ def _markdown_html(text):
         i += 1
     flush_paragraph()
     close_list()
-    return "\\n".join(output)
+    return "\n".join(output)
 
 
 def interactive_html(title, body):
