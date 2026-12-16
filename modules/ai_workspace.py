@@ -24,23 +24,145 @@ PRESETS = {
 }
 
 
+def _mindmap_html(source):
+    """Convert Mermaid mindmap text to nested native HTML details, with no online dependency."""
+    lines = [line.rstrip() for line in source.splitlines() if line.strip() and line.strip().lower() != "mindmap"]
+    root = {"label": "Mind map", "children": []}
+    arrow_mode = any("->" in line for line in lines)
+    if arrow_mode:
+        for line in lines:
+            node = root
+            parts = re.split(r"\\s*->\\s*", line.strip().lstrip("-* "))
+            for part in parts:
+                part = re.sub(r"^root\\s*<<root>>", "", part, flags=re.I).strip()
+                if not part or part.lower() == "root":
+                    continue
+                part = re.sub(r"^[\\w.-]+\\s*:\\s*", "", part).strip()
+                child = next((item for item in node["children"] if item["label"] == part), None)
+                if child is None:
+                    child = {"label": part, "children": []}
+                    node["children"].append(child)
+                node = child
+    else:
+        stack = [(-1, root)]
+        for line in lines:
+            indent = len(line) - len(line.lstrip())
+            label = re.sub(r"^root\\s*<<root>>", "", line.strip(), flags=re.I).strip()
+            if not label or label.lower() == "root":
+                continue
+            while len(stack) > 1 and stack[-1][0] >= indent:
+                stack.pop()
+            child = {"label": label.lstrip("-* ").strip(), "children": []}
+            stack[-1][1]["children"].append(child)
+            stack.append((indent, child))
+
+    def render(node, depth=0):
+        label = html.escape(node["label"])
+        if not node["children"]:
+            return '<div class="tree-leaf">' + label + '</div>'
+        opened = " open" if depth < 1 else ""
+        return '<details' + opened + '><summary>' + label + '</summary>' + "".join(render(c, depth + 1) for c in node["children"]) + '</details>'
+    return '<section class="mindmap"><h2>Interactive mind map</h2><div class="tree">' + "".join(render(c) for c in root["children"]) + '</div></section>'
+
+
+def _markdown_html(text):
+    """Small safe Markdown renderer for headings, paragraphs, lists, code and mind maps."""
+    def inline(value):
+        value = html.escape(value)
+        value = re.sub(r"\\*\\*(.+?)\\*\\*", r"<strong>\\1</strong>", value)
+        value = re.sub(r"\\*(.+?)\\*", r"<em>\\1</em>", value)
+        return value
+    lines = text.replace("\\r", "").split("\\n")
+    output, paragraph, list_type = [], [], None
+
+    def flush_paragraph():
+        if paragraph:
+            output.append("<p>" + "<br>".join(inline(x) for x in paragraph) + "</p>")
+            paragraph.clear()
+
+    def close_list():
+        nonlocal list_type
+        if list_type:
+            output.append("</" + list_type + ">")
+            list_type = None
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if re.match(r"^\\s*```mermaid\\b", line, re.I):
+            flush_paragraph()
+            close_list()
+            block = []
+            i += 1
+            while i < len(lines) and not re.match(r"^\\s*```\\s*$", lines[i]):
+                block.append(lines[i])
+                i += 1
+            output.append(_mindmap_html("\\n".join(block)))
+        elif re.match(r"^\\s*```", line):
+            flush_paragraph()
+            close_list()
+            block = []
+            i += 1
+            while i < len(lines) and not re.match(r"^\\s*```\\s*$", lines[i]):
+                block.append(lines[i])
+                i += 1
+            output.append("<pre><code>" + html.escape("\\n".join(block)) + "</code></pre>")
+        elif re.match(r"^#{1,4}\\s+", line):
+            flush_paragraph()
+            close_list()
+            level = len(line) - len(line.lstrip("#"))
+            output.append(f"<h{level}>" + inline(re.sub(r"^#{1,4}\\s+", "", line)) + f"</h{level}>")
+        elif re.match(r"^\\s*[-*]\\s+", line):
+            flush_paragraph()
+            if list_type != "ul":
+                close_list()
+                output.append("<ul>")
+                list_type = "ul"
+            output.append("<li>" + inline(re.sub(r"^\\s*[-*]\\s+", "", line)) + "</li>")
+        elif re.match(r"^\\s*\\d+[.)]\\s+", line):
+            flush_paragraph()
+            if list_type != "ol":
+                close_list()
+                output.append("<ol>")
+                list_type = "ol"
+            output.append("<li>" + inline(re.sub(r"^\\s*\\d+[.)]\\s+", "", line)) + "</li>")
+        elif not line.strip():
+            flush_paragraph()
+            close_list()
+        else:
+            close_list()
+            paragraph.append(line)
+        i += 1
+    flush_paragraph()
+    close_list()
+    return "\\n".join(output)
+
+
 def interactive_html(title, body):
+    """Create a self-contained interactive report that renders Markdown and mind maps offline."""
     safe_title = html.escape(title)
-    safe_body = html.escape(body)
-    return """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>""" + safe_title + """</title><style>
-body{font:15px Segoe UI,Arial,sans-serif;margin:0;background:#f4f6fa;color:#1e293b}
-header{position:sticky;top:0;background:#17243a;color:white;padding:18px 5%;z-index:2}
-main{max-width:1100px;margin:24px auto;padding:0 20px}
-input{padding:10px;width:min(500px,90%);border:1px solid #cbd5e1;border-radius:6px}
-article{background:white;padding:24px;border-radius:10px;box-shadow:0 2px 12px #0001;white-space:pre-wrap;line-height:1.55;overflow-wrap:anywhere}
-button{padding:8px 12px;margin:8px 6px 8px 0;cursor:pointer}.muted{color:#cbd5e1;font-size:12px}
-</style><header><strong>""" + safe_title + """</strong><div class="muted">Generated locally • Verify before operational use</div></header>
-<main><input id="q" placeholder="Search this deliverable…"><button onclick="window.print()">Print / Save PDF</button>
-<button onclick="document.getElementById('content').hidden=!document.getElementById('content').hidden">Collapse / expand</button>
-<article id="content">""" + safe_body + """</article></main>
-<script>const original=""" + json.dumps(safe_body) + """;
-document.getElementById('q').addEventListener('input',e=>{const el=document.getElementById('content');el.textContent=original;const q=e.target.value.toLowerCase();el.style.outline=q?(el.textContent.toLowerCase().includes(q)?'2px solid #60a5fa':'2px solid #f59e0b'):'none';});</script></html>"""
+    content = _markdown_html(str(body))
+    return """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>""" + safe_title + """</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#182437;font:15px/1.6 Segoe UI,Arial,sans-serif}
+header{position:sticky;top:0;background:#17243a;color:white;padding:16px 4%;z-index:5}
+header small{display:block;color:#d1dbea}main{max-width:1200px;margin:24px auto;padding:0 20px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}input,button{padding:10px 13px;border:1px solid #cbd5e1;border-radius:7px;background:white}
+input{flex:1;min-width:220px}button{cursor:pointer}.report{background:white;padding:28px;border-radius:12px;box-shadow:0 3px 18px #17243a12}
+h1,h2,h3{line-height:1.25;color:#17243a}h2{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-top:30px}
+pre{background:#101827;color:#e5edf8;padding:16px;border-radius:8px;overflow:auto;white-space:pre-wrap}
+.mindmap{border:1px solid #dbe3ee;background:#f8faff;padding:18px;border-radius:10px;margin:18px 0}
+.tree details{margin:7px 0 7px 15px;border-left:2px solid #b8c9e0;padding:5px 0 5px 12px}
+.tree summary{cursor:pointer;font-weight:600;color:#24466e}.tree details[open]>summary{color:#0f5ca8}
+.tree-leaf{margin:7px 0 7px 28px;padding:5px 10px;border-left:2px solid #d8e2ef}
+li{margin:5px 0}.notice{color:#53657c;font-size:13px}
+@media print{header,.toolbar{display:none}body{background:white}.report{box-shadow:none;padding:0}}
+</style></head><body><header><strong>""" + safe_title + """</strong><small>Generated locally • Source-grounded draft • Verify before operational use</small></header>
+<main><div class="toolbar"><input id="search" placeholder="Search report…"><button onclick="document.querySelectorAll('.tree details').forEach(x=>x.open=true)">Expand all</button><button onclick="document.querySelectorAll('.tree details').forEach(x=>x.open=false)">Collapse all</button><button onclick="window.print()">Print / Save PDF</button></div>
+<article class="report" id="report">""" + content + """</article><p class="notice">Interactive report works offline. Mind-map branches can be expanded or collapsed.</p></main>
+<script>document.getElementById('search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('#report p,#report li,#report h1,#report h2,#report h3,.tree summary,.tree-leaf').forEach(x=>{x.style.background=q&&x.textContent.toLowerCase().includes(q)?'#fff1a8':''})});</script>
+</body></html>"""
 
 
 class AIWorkspace(ttk.Frame):
