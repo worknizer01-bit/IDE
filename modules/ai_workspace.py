@@ -15,17 +15,11 @@ from .offline_ai import OfflineAI, MODEL_FILENAME
 CUSTOM_TASK_LABEL = "Custom task — write your own prompt"
 
 PRESETS = {
-    "IT documentation mind map": """Create a SOURCE-STRUCTURED IT DOCUMENTATION MIND MAP. The evidence contains summaries from multiple files. NEVER merge unrelated files into one procedure.
-Return a single fenced mermaid block using EXACT Mermaid mindmap indentation syntax:
-mindmap
-  root((IT Documentation))
-    Document name 1
-      Topic
-        Fact or documented step
-    Document name 2
-      Topic
-        Fact or documented step
-Use exactly ONE root node. Every document must be a separate first-level branch named with its exact source filename. Under each document, group only facts from that same document into meaningful branches such as Purpose, Scope, Prerequisites, Roles, Steps, Decisions, Exceptions, Systems, Communications, and Outputs, but include a category only when evidence exists. Preserve the source's own process order. Do not make separate root nodes, repeat the word root, or put every sentence at the same level. Do not infer relationships between documents merely because they concern the same subject. If two files clearly describe the same procedure, keep them as separate source branches and add a clearly labelled Cross-document relationship only when the evidence explicitly establishes it. Do not invent names, departments, ticket numbers, roles, URLs, steps or facts. Exclude personal contact details and credential values; indicate [REDACTED IN SOURCE] only when relevant. Output the mindmap block first, then a short section listing source files and any genuine gaps. No AI chain-of-thought.""",
+    "IT documentation mind map": """Transform the supplied IT procedures into a practical team knowledge guide for new joiners and existing team members. This is DOCUMENTATION REWRITING, NOT DOCUMENT AUDIT, risk assessment, compliance review, or critique.
+Create a readable guide with one clearly separated chapter per source document. Never merge unrelated documents or procedures. Preserve each document's actual process order, terminology, role names, system names, conditions, approvals, and operational details. Rewrite awkward wording into plain, direct language without changing meaning.
+For EACH source document, use only sections supported by that source: (1) clear procedure title, (2) What this is for, (3) When to use it, (4) Who is involved, (5) Before you start, (6) Systems and tools, (7) Step-by-step procedure with numbered steps, (8) Decision points / alternative cases, (9) Expected outcome, (10) Exceptions and escalation, (11) Related procedures. Omit sections with no source information; do not fill gaps from general knowledge. Keep all source documents separate and identify each chapter by its exact source filename.
+Do not add confidence scores, AI reasoning, unsupported statements, omissions, contradictions, assumptions, recommendations, audit findings, or generic quality-review sections. Do not invent facts, owners, approvals, URLs, or process steps. If a step is unclear in the source, preserve its meaning and briefly label the unclear point as Clarification needed rather than guessing. Exclude credential values and personal contact details.
+Also provide a compact Mermaid mindmap as an optional overview, with one root and one first-level branch per source document; nest meaningful topics under their own document only. The main deliverable is the readable guide, not the mindmap. Output clear Markdown suitable for an interactive HTML knowledge page. No AI chain-of-thought.""",
     "Communication matrix": "Create a communication and responsibility matrix with activity, initiating role, responsible team, stakeholder, channel, trigger, evidence, escalation and source reference. Do not infer owners or channels.",
     "SOP / procedure summary": "Create a structured SOP with purpose, scope, roles, prerequisites, numbered steps, decisions, exceptions, escalation, evidence and review checklist. Flag missing details.",
     "Process inventory": "Build a process inventory with purpose, trigger, inputs, outputs, systems, roles, dependencies, risks and source files.",
@@ -191,7 +185,7 @@ class AIWorkspace(ttk.Frame):
 
     def _build(self):
         ttk.Label(self, text="Offline AI Reporter", font=("Segoe UI", 19, "bold")).pack(anchor="w")
-        ttk.Label(self, text="Analyze local IT documentation and generate structured reports. Source content is processed locally; likely secrets are masked before AI analysis.", wraplength=1050).pack(anchor="w", pady=(4, 12))
+        ttk.Label(self, text="Turn your team’s IT procedures into clear, searchable knowledge guides, alongside matrices, SOPs, mind maps and custom AI deliverables. Source content is processed locally; likely secrets are masked before AI processing.", wraplength=1050).pack(anchor="w", pady=(4, 12))
 
         folder_row = ttk.Frame(self)
         folder_row.pack(fill="x", pady=(0, 12))
@@ -251,7 +245,7 @@ class AIWorkspace(ttk.Frame):
         self.activity.pack(side="left", fill="x", expand=True)
         log_scroll.pack(side="right", fill="y")
 
-        ttk.Label(self, text="Generated report and AI reasoning", font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(10, 4))
+        ttk.Label(self, text="Generated knowledge guide / report", font=("Segoe UI", 11, "bold")).pack(anchor="w", pady=(10, 4))
         self.output = tk.Text(self, wrap="word", font=("Consolas", 10), height=16)
         self.output.pack(fill="both", expand=True)
 
@@ -337,6 +331,8 @@ class AIWorkspace(ttk.Frame):
     def _worker(self, folder, instruction, title):
         keep_awake = False
         summaries, errors = [], []
+        knowledge_guides = []
+        knowledge_mode = title == "IT documentation mind map"
         processed_files = 0
         was_stopped = False
         try:
@@ -379,6 +375,7 @@ class AIWorkspace(ttk.Frame):
                 pieces = self._split_text(masked)
                 total_chunks += len(pieces)
                 file_had_summary = False
+                file_summaries = []
                 for part_no, piece in enumerate(pieces, 1):
                     if self.stop_event.is_set():
                         was_stopped = True
@@ -397,16 +394,45 @@ class AIWorkspace(ttk.Frame):
                     )
                     summary = engine.run(prompt, piece, max_tokens=420)
                     summaries.append(f"SOURCE: {relative} (part {part_no})\n{summary}")
+                    file_summaries.append(f"SOURCE: {relative} (part {part_no})\n{summary}")
                     file_had_summary = True
                     self._append_output(f"\n\n### Evidence captured: {relative} — segment {part_no}/{len(pieces)}\n{summary}\n")
                 if file_had_summary:
                     processed_files += 1
+                if file_had_summary and knowledge_mode:
+                    while len(file_summaries) > 4:
+                        reduced = []
+                        for start_index in range(0, len(file_summaries), 4):
+                            reduced.append(engine.run(
+                                "Combine excerpts from ONE source document into a faithful outline. Preserve order, roles, systems, decisions and steps. Do not add audit commentary.",
+                                "\\n\\n".join(file_summaries[start_index:start_index + 4]), max_tokens=500
+                            ))
+                        file_summaries = reduced
+                    guide = engine.run(
+                        "Rewrite this ONE source document as a clear practical procedure chapter for team members. Use plain language while preserving operational meaning and order. Include purpose, when to use, roles, prerequisites, systems, numbered steps, decision cases, expected outcome, exceptions and related procedures only where the source supports them. Keep it separate from all other files. Do not audit, score, critique, infer, recommend, or invent. No generic gap or quality sections. Mention the exact source filename.",
+                        "\\n\\n".join(file_summaries), max_tokens=1050
+                    )
+                    knowledge_guides.append("## " + Path(relative).stem + "\\n\\n**Source:** " + relative + "\\n\\n" + guide)
+                    self._append_output("\\n\\n### Knowledge chapter created: " + relative + "\\n" + guide + "\\n")
                 if was_stopped:
                     break
 
             if not summaries:
                 raise ValueError("No document evidence was processed, so there is nothing to finalize.")
             was_stopped = was_stopped or self.stop_event.is_set()
+            if knowledge_mode:
+                self._set_progress(86, "Assembling source-separated team knowledge chapters…")
+                combined = "# Team IT Knowledge Guide\\n\\n" + "\\n\\n---\\n\\n".join(knowledge_guides)
+                combined += "\\n\\n## Source coverage\\n\\nEach chapter is transformed independently from its named source document. Sections are included only when supported by that source."
+                if was_stopped:
+                    combined += "\\n\\n> Partial guide: processing was stopped early; only completed source documents are included."
+                if errors:
+                    combined += "\\n\\n## Files not included\\n\\n" + "\\n".join("- " + x for x in errors[:100])
+                combined = re.sub(r"<think>.*?</think>", "", combined, flags=re.I | re.S).strip()
+                self.after(0, lambda result=combined, count=processed_files, issue_count=len(errors), stopped=was_stopped:
+                           self._complete(result, count, issue_count, title, stopped))
+                return
+
             self._set_progress(78, "Consolidating processed evidence…")
             self._append_output("\n\n---\n## Generating final deliverable from processed evidence\n")
             while len(summaries) > 4:
