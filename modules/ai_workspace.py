@@ -15,7 +15,7 @@ from .offline_ai import OfflineAI, MODEL_FILENAME
 CUSTOM_TASK_LABEL = "Custom task — write your own prompt"
 
 PRESETS = {
-    "IT documentation mind map": "Create a hierarchical mind map of the IT procedures. Return valid Mermaid mindmap syntax in a fenced mermaid block. Group departments, systems, processes, roles, prerequisites, steps, exceptions and dependencies. Use only source-supported facts.",
+    "IT documentation mind map": "Create a hierarchical mind map of the IT procedures. Return valid Mermaid mindmap indentation syntax in a fenced mermaid block, with one node per indented line and no arrows or invented IDs. Include only facts explicitly supported by evidence; omit categories with no evidence and do not invent people, case numbers, departments, systems or process steps.",
     "Communication matrix": "Create a communication and responsibility matrix with activity, initiating role, responsible team, stakeholder, channel, trigger, evidence, escalation and source reference. Do not infer owners or channels.",
     "SOP / procedure summary": "Create a structured SOP with purpose, scope, roles, prerequisites, numbered steps, decisions, exceptions, escalation, evidence and review checklist. Flag missing details.",
     "Process inventory": "Build a process inventory with purpose, trigger, inputs, outputs, systems, roles, dependencies, risks and source files.",
@@ -430,6 +430,7 @@ class AIWorkspace(ttk.Frame):
                 combined += "\n\n## Processing stopped early\nThis report uses only documents and segments successfully processed before Stop was requested. It is a partial report, not a claim of full-folder coverage."
             if errors:
                 combined += "\n\n## Files requiring attention\n" + "\n".join("- " + x for x in errors[:100])
+            combined = re.sub(r"<think>.*?</think>", "", combined, flags=re.I | re.S).strip()
             self.after(0, lambda result=combined, count=processed_files, issue_count=len(errors), stopped=was_stopped:
                        self._complete(result, count, issue_count, title, stopped))
         except Exception as exc:
