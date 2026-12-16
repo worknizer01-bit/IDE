@@ -15,7 +15,7 @@ from .offline_ai import OfflineAI, MODEL_FILENAME
 CUSTOM_TASK_LABEL = "Custom task — write your own prompt"
 
 PRESETS = {
-    "IT documentation mind map": """Transform the supplied IT procedures into a practical team knowledge guide for new joiners and existing team members. This is DOCUMENTATION REWRITING, NOT DOCUMENT AUDIT, risk assessment, compliance review, or critique.
+    "IT knowledge guide & mind map": """Transform the supplied IT procedures into a practical team knowledge guide for new joiners and existing team members. This is DOCUMENTATION REWRITING, NOT DOCUMENT AUDIT, risk assessment, compliance review, or critique.
 Create a readable guide with one clearly separated chapter per source document. Never merge unrelated documents or procedures. Preserve each document's actual process order, terminology, role names, system names, conditions, approvals, and operational details. Rewrite awkward wording into plain, direct language without changing meaning.
 For EACH source document, use only sections supported by that source: (1) clear procedure title, (2) What this is for, (3) When to use it, (4) Who is involved, (5) Before you start, (6) Systems and tools, (7) Step-by-step procedure with numbered steps, (8) Decision points / alternative cases, (9) Expected outcome, (10) Exceptions and escalation, (11) Related procedures. Omit sections with no source information; do not fill gaps from general knowledge. Keep all source documents separate and identify each chapter by its exact source filename.
 Do not add confidence scores, AI reasoning, unsupported statements, omissions, contradictions, assumptions, recommendations, audit findings, or generic quality-review sections. Do not invent facts, owners, approvals, URLs, or process steps. If a step is unclear in the source, preserve its meaning and briefly label the unclear point as Clarification needed rather than guessing. Exclude credential values and personal contact details.
@@ -176,7 +176,7 @@ class AIWorkspace(ttk.Frame):
         self.folder = tk.StringVar()
         self.output_folder = tk.StringVar(value=str(Path.home() / "Offline AI Reporter Output"))
         self.output_format = tk.StringVar(value="Interactive HTML webpage")
-        self.selected_report = tk.StringVar(value="IT documentation mind map")
+        self.selected_report = tk.StringVar(value="IT knowledge guide & mind map")
         self.status = tk.StringVar(value=f"Offline model: models/{MODEL_FILENAME} • Ready")
         self.progress = tk.DoubleVar(value=0)
         self.stop_event = threading.Event()
@@ -332,7 +332,7 @@ class AIWorkspace(ttk.Frame):
         keep_awake = False
         summaries, errors = [], []
         knowledge_guides = []
-        knowledge_mode = title == "IT documentation mind map"
+        knowledge_mode = title == "IT knowledge guide & mind map"
         processed_files = 0
         was_stopped = False
         try:
