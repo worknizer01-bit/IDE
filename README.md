@@ -1,9 +1,9 @@
 # Offline AI Reporter
 
-A portable Windows desktop application for analyzing IT procedures and generating local AI reports. Suggested report templates and custom instructions are presented side by side.
+A portable Windows desktop application that transforms IT procedures into practical team knowledge guides and generates local AI reports. Suggested report templates and custom instructions are presented side by side.
 
 ## Main capabilities
-- IT documentation mind maps (Mermaid)
+- Team knowledge transformation: rewrites each source procedure into a separate, readable chapter for new joiners and existing team members\n- Optional interactive mind-map overview of the transformed documentation
 - Communication and responsibility matrices
 - SOP / procedure summaries
 - Process inventories
@@ -11,10 +11,10 @@ A portable Windows desktop application for analyzing IT procedures and generatin
 - Management overviews and IT support knowledge bases
 - Custom reports from natural-language instructions
 - Optional standalone interactive HTML output with search, collapse/expand, and print support
-- Local AI reasoning and a separate quality-review stage
+- Source-by-source transformation that preserves procedure boundaries and operational sequence\n- Separate AI quality-review stage for report types where review is requested; the knowledge-guide task does not append audit or confidence sections
 
 ## Context-window handling
-The bundled Qwen3-4B model has an 8,192-token context window. The reporter does not send an entire folder as one prompt. It extracts supported documents independently, masks likely credential values, splits long documents into smaller segments, summarizes each segment, and hierarchically consolidates those summaries before generating and reviewing the requested report. Each model call is token-budgeted with a safety margin to avoid context overflow.
+The bundled Qwen3-4B model has an 8,192-token context window. The reporter does not send an entire folder as one prompt. It extracts supported documents independently, masks likely credential values, and splits long documents into smaller segments. For the IT knowledge-guide task, each source document is summarized and transformed independently into its own chapter; unrelated documents are never combined into one procedure. That task is documentation rewriting, not an audit: it does not append confidence scores, unsupported-statement lists, omission/contradiction analysis, or generic quality-review sections. Other report types retain their own report-generation and review workflow. Each model call is token-budgeted with a safety margin to avoid context overflow.
 
 If a file cannot be extracted, the report lists it under Files requiring attention instead of silently treating it as analyzed. Check final reports against the source documents.
 
