@@ -75,31 +75,31 @@ class AIWorkspace(ttk.Frame):
         ttk.Combobox(output_row, textvariable=self.output_format, state="readonly", width=25,
                      values=("Interactive HTML webpage", "HTML webpage", "Markdown document", "Plain text")).pack(side="left", padx=(6, 0))
 
-        split = ttk.Panedwindow(self, orient="horizontal")
-        split.pack(fill="x", expand=False, pady=(0, 10))
-        suggested = ttk.LabelFrame(split, text="Suggested AI reports", padding=10)
-        custom = ttk.LabelFrame(split, text="Custom AI task", padding=10)
-        split.add(suggested, weight=1)
-        split.add(custom, weight=2)
-
-        self.report_list = tk.Listbox(suggested, height=9, exportselection=False, font=("Segoe UI", 10))
+        suggested = ttk.LabelFrame(self, text="Suggested AI reports", padding=10)
+        suggested.pack(fill="x", expand=False, pady=(0, 8))
+        ttk.Label(suggested, text="Choose a ready-made report type.").pack(anchor="w")
+        self.report_list = tk.Listbox(suggested, height=5, exportselection=False, font=("Segoe UI", 10))
         for name in PRESETS:
             self.report_list.insert("end", name)
-        self.report_list.pack(fill="both", expand=True)
+        self.report_list.pack(fill="x", expand=False, pady=(5, 6))
         self.report_list.selection_set(0)
         self.report_list.bind("<<ListboxSelect>>", self._select_report)
+        self.run_button = ttk.Button(suggested, text="Generate selected suggested report", command=lambda: self._run("suggested"))
+        self.run_button.pack(anchor="w")
 
-        ttk.Label(custom, text="Write your own task prompt. Selecting a suggested report loads its editable starting instructions here.").pack(anchor="w")
-        self.instruction = tk.Text(custom, height=9, wrap="word")
-        self.instruction.pack(fill="both", expand=True, pady=(6, 0))
-        self.instruction.insert("1.0", PRESETS[self.selected_report.get()])
+        custom = ttk.LabelFrame(self, text="Custom AI task — your own prompt and deliverable", padding=10)
+        custom.pack(fill="x", expand=False, pady=(0, 8))
+        ttk.Label(custom, text="Describe exactly what you want the offline AI to create (e.g. an HTML dashboard, checklist, matrix, mind map, or another deliverable). This is independent of the suggested reports above.").pack(anchor="w")
+        self.custom_instruction = tk.Text(custom, height=6, wrap="word")
+        self.custom_instruction.pack(fill="x", expand=False, pady=(6, 6))
+        self.custom_instruction.insert("1.0", "Describe your custom deliverable, intended audience, required sections, and preferred structure…")
+        self.custom_run_button = ttk.Button(custom, text="Generate custom AI task", command=lambda: self._run("custom"))
+        self.custom_run_button.pack(anchor="w")
 
         actions = ttk.Frame(self)
         actions.pack(fill="x", pady=8)
-        self.run_button = ttk.Button(actions, text="Generate report and AI-review", command=self._run)
-        self.run_button.pack(side="left")
         self.stop_button = ttk.Button(actions, text="Stop & finalize partial report", command=self._stop, state="disabled")
-        self.stop_button.pack(side="left", padx=(8, 0))
+        self.stop_button.pack(side="left")
         ttk.Progressbar(actions, variable=self.progress, maximum=100).pack(side="left", fill="x", expand=True, padx=12)
         ttk.Label(self, textvariable=self.status, wraplength=1050).pack(anchor="w")
 
@@ -127,13 +127,7 @@ class AIWorkspace(ttk.Frame):
             return
         name = self.report_list.get(selection[0])
         self.selected_report.set(name)
-        if name == CUSTOM_TASK_LABEL:
-            self.instruction.delete("1.0", "end")
-            self.instruction.insert("1.0", "Describe the report or deliverable you want. Specify the audience, structure, level of detail, and desired output.")
-            self.status.set("Custom task selected. Write or edit your prompt, then generate the report.")
-            return
-        self.instruction.delete("1.0", "end")
-        self.instruction.insert("1.0", PRESETS[name])
+        self.status.set(f"Suggested report selected: {name}. Use the Suggested AI Reports button to generate it. The Custom AI Task section remains independent.")
 
     def _browse(self):
         folder = filedialog.askdirectory(title="Select IT procedures documentation root folder")
@@ -145,14 +139,24 @@ class AIWorkspace(ttk.Frame):
         if folder:
             self.output_folder.set(folder)
 
-    def _run(self):
+    def _run(self, mode="suggested"):
         folder = Path(self.folder.get()).expanduser()
-        instruction = self.instruction.get("1.0", "end").strip()
+        if mode == "custom":
+            instruction = self.custom_instruction.get("1.0", "end").strip()
+            title = "Custom AI report"
+            if instruction.startswith("Describe your custom deliverable"):
+                instruction = ""
+        else:
+            selection = self.report_list.curselection()
+            selected_name = self.report_list.get(selection[0]) if selection else next(iter(PRESETS))
+            instruction = PRESETS[selected_name]
+            title = selected_name
         if not folder.is_dir() or not instruction:
-            messagebox.showerror("Missing information", "Select a valid documentation folder and enter report instructions.")
+            messagebox.showerror("Missing information", "Select a valid documentation folder and enter a custom prompt (or select a suggested report).")
             return
         self.stop_event.clear()
         self.run_button.configure(state="disabled")
+        self.custom_run_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.progress.set(0)
         self.current_file.set("Preparing document list…")
@@ -163,7 +167,6 @@ class AIWorkspace(ttk.Frame):
         self.output.delete("1.0", "end")
         self.output.insert("end", "Preparing local document extraction…\\n")
         self.status.set("Starting local document extraction…")
-        title = self.selected_report.get() if self.selected_report.get() in PRESETS else "Custom AI report"
         self.worker_thread = threading.Thread(target=self._worker, args=(folder, instruction, title), daemon=True)
         self.worker_thread.start()
 
@@ -350,11 +353,13 @@ class AIWorkspace(ttk.Frame):
         self.progress.set(100)
         self.status.set(f"Completed: analyzed {count} files; {errors} extraction issues. Choose where to save the report.")
         self.run_button.configure(state="normal")
+        self.custom_run_button.configure(state="normal")
         self.stop_button.configure(state="disabled")
         self._save_output(answer, title)
 
     def _failed(self, error):
         self.run_button.configure(state="normal")
+        self.custom_run_button.configure(state="normal")
         self.stop_button.configure(state="disabled")
         self.current_file.set("FAILED — see error message")
         self._log_activity("FAILED  " + error)
