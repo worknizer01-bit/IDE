@@ -15,7 +15,17 @@ from .offline_ai import OfflineAI, MODEL_FILENAME
 CUSTOM_TASK_LABEL = "Custom task — write your own prompt"
 
 PRESETS = {
-    "IT documentation mind map": "Create a hierarchical mind map of the IT procedures. Return valid Mermaid mindmap indentation syntax in a fenced mermaid block, with one node per indented line and no arrows or invented IDs. Include only facts explicitly supported by evidence; omit categories with no evidence and do not invent people, case numbers, departments, systems or process steps.",
+    "IT documentation mind map": """Create a SOURCE-STRUCTURED IT DOCUMENTATION MIND MAP. The evidence contains summaries from multiple files. NEVER merge unrelated files into one procedure.
+Return a single fenced mermaid block using EXACT Mermaid mindmap indentation syntax:
+mindmap
+  root((IT Documentation))
+    Document name 1
+      Topic
+        Fact or documented step
+    Document name 2
+      Topic
+        Fact or documented step
+Use exactly ONE root node. Every document must be a separate first-level branch named with its exact source filename. Under each document, group only facts from that same document into meaningful branches such as Purpose, Scope, Prerequisites, Roles, Steps, Decisions, Exceptions, Systems, Communications, and Outputs, but include a category only when evidence exists. Preserve the source's own process order. Do not make separate root nodes, repeat the word root, or put every sentence at the same level. Do not infer relationships between documents merely because they concern the same subject. If two files clearly describe the same procedure, keep them as separate source branches and add a clearly labelled Cross-document relationship only when the evidence explicitly establishes it. Do not invent names, departments, ticket numbers, roles, URLs, steps or facts. Exclude personal contact details and credential values; indicate [REDACTED IN SOURCE] only when relevant. Output the mindmap block first, then a short section listing source files and any genuine gaps. No AI chain-of-thought.""",
     "Communication matrix": "Create a communication and responsibility matrix with activity, initiating role, responsible team, stakeholder, channel, trigger, evidence, escalation and source reference. Do not infer owners or channels.",
     "SOP / procedure summary": "Create a structured SOP with purpose, scope, roles, prerequisites, numbered steps, decisions, exceptions, escalation, evidence and review checklist. Flag missing details.",
     "Process inventory": "Build a process inventory with purpose, trigger, inputs, outputs, systems, roles, dependencies, risks and source files.",
