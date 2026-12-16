@@ -293,7 +293,7 @@ class AIWorkspace(ttk.Frame):
         self.activity.delete("1.0", "end")
         self.activity.configure(state="disabled")
         self.output.delete("1.0", "end")
-        self.output.insert("end", "Preparing local document extraction…\\n")
+        self.output.insert("end", "Preparing local document extraction…\n")
         self.status.set("Starting local document extraction…")
         self.worker_thread = threading.Thread(target=self._worker, args=(folder, instruction, title), daemon=True)
         self.worker_thread.start()
@@ -405,15 +405,15 @@ class AIWorkspace(ttk.Frame):
                         for start_index in range(0, len(file_summaries), 4):
                             reduced.append(engine.run(
                                 "Combine excerpts from ONE source document into a faithful outline. Preserve order, roles, systems, decisions and steps. Do not add audit commentary.",
-                                "\\n\\n".join(file_summaries[start_index:start_index + 4]), max_tokens=500
+                                "\n\n".join(file_summaries[start_index:start_index + 4]), max_tokens=500
                             ))
                         file_summaries = reduced
                     guide = engine.run(
                         "Rewrite this ONE source document as a clear practical procedure chapter for team members. Use plain language while preserving operational meaning and order. Include purpose, when to use, roles, prerequisites, systems, numbered steps, decision cases, expected outcome, exceptions and related procedures only where the source supports them. Keep it separate from all other files. Do not audit, score, critique, infer, recommend, or invent. No generic gap or quality sections. Mention the exact source filename.",
-                        "\\n\\n".join(file_summaries), max_tokens=1050
+                        "\n\n".join(file_summaries), max_tokens=1050
                     )
-                    knowledge_guides.append("## " + Path(relative).stem + "\\n\\n**Source:** " + relative + "\\n\\n" + guide)
-                    self._append_output("\\n\\n### Knowledge chapter created: " + relative + "\\n" + guide + "\\n")
+                    knowledge_guides.append("## " + Path(relative).stem + "\n\n**Source:** " + relative + "\n\n" + guide)
+                    self._append_output("\n\n### Knowledge chapter created: " + relative + "\n" + guide + "\n")
                 if was_stopped:
                     break
 
@@ -422,12 +422,12 @@ class AIWorkspace(ttk.Frame):
             was_stopped = was_stopped or self.stop_event.is_set()
             if knowledge_mode:
                 self._set_progress(86, "Assembling source-separated team knowledge chapters…")
-                combined = "# Team IT Knowledge Guide\\n\\n" + "\\n\\n---\\n\\n".join(knowledge_guides)
-                combined += "\\n\\n## Source coverage\\n\\nEach chapter is transformed independently from its named source document. Sections are included only when supported by that source."
+                combined = "# Team IT Knowledge Guide\n\n" + "\n\n---\n\n".join(knowledge_guides)
+                combined += "\n\n## Source coverage\n\nEach chapter is transformed independently from its named source document. Sections are included only when supported by that source."
                 if was_stopped:
-                    combined += "\\n\\n> Partial guide: processing was stopped early; only completed source documents are included."
+                    combined += "\n\n> Partial guide: processing was stopped early; only completed source documents are included."
                 if errors:
-                    combined += "\\n\\n## Files not included\\n\\n" + "\\n".join("- " + x for x in errors[:100])
+                    combined += "\n\n## Files not included\n\n" + "\n".join("- " + x for x in errors[:100])
                 combined = re.sub(r"<think>.*?</think>", "", combined, flags=re.I | re.S).strip()
                 self.after(0, lambda result=combined, count=processed_files, issue_count=len(errors), stopped=was_stopped:
                            self._complete(result, count, issue_count, title, stopped))
@@ -532,7 +532,7 @@ class AIWorkspace(ttk.Frame):
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            messagebox.showerror("Output folder unavailable", f"Cannot create or access the selected output folder:\\n{exc}")
+            messagebox.showerror("Output folder unavailable", f"Cannot create or access the selected output folder:\n{exc}")
             return
         safe_name = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in title).strip() or "AI report"
         format_name = self.output_format.get()
