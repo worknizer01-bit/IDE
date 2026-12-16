@@ -144,30 +144,53 @@ def _markdown_html(text):
 
 
 def interactive_html(title, body):
-    """Create a self-contained interactive report that renders Markdown and mind maps offline."""
+    """Build a self-contained offline knowledge website with navigation and live search."""
     safe_title = html.escape(title)
     content = _markdown_html(str(body))
+    # Add stable anchors to chapter headings and build a searchable navigation tree.
+    heading_re = re.compile(r'<h([1-3])>(.*?)</h\\1>', re.I)
+    nav = []
+    counts = {}
+    def anchor(match):
+        level, label = match.group(1), match.group(2)
+        plain = re.sub(r'<[^>]+>', '', label)
+        slug = re.sub(r'[^a-z0-9]+', '-', html.unescape(plain).lower()).strip('-') or 'section'
+        counts[slug] = counts.get(slug, 0) + 1
+        ident = slug + (f'-{counts[slug]}' if counts[slug] > 1 else '')
+        nav.append((int(level), ident, plain))
+        return f'<h{level} id="{ident}">{label}<a class="anchor" href="#{ident}" aria-label="Link to section">¶</a></h{level}>'
+    content = heading_re.sub(anchor, content)
+    nav_html = ''.join(f'<a class="nav-l{level}" href="#{ident}">{html.escape(label)}</a>' for level, ident, label in nav)
     return """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>""" + safe_title + """</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#182437;font:15px/1.6 Segoe UI,Arial,sans-serif}
-header{position:sticky;top:0;background:#17243a;color:white;padding:16px 4%;z-index:5}
-header small{display:block;color:#d1dbea}main{max-width:1200px;margin:24px auto;padding:0 20px}
-.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}input,button{padding:10px 13px;border:1px solid #cbd5e1;border-radius:7px;background:white}
-input{flex:1;min-width:220px}button{cursor:pointer}.report{background:white;padding:28px;border-radius:12px;box-shadow:0 3px 18px #17243a12}
-h1,h2,h3{line-height:1.25;color:#17243a}h2{border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-top:30px}
-pre{background:#101827;color:#e5edf8;padding:16px;border-radius:8px;overflow:auto;white-space:pre-wrap}
-.mindmap{border:1px solid #dbe3ee;background:#f8faff;padding:18px;border-radius:10px;margin:18px 0}
-.tree details{margin:7px 0 7px 15px;border-left:2px solid #b8c9e0;padding:5px 0 5px 12px}
-.tree summary{cursor:pointer;font-weight:600;color:#24466e}.tree details[open]>summary{color:#0f5ca8}
-.tree-leaf{margin:7px 0 7px 28px;padding:5px 10px;border-left:2px solid #d8e2ef}
-li{margin:5px 0}.notice{color:#53657c;font-size:13px}
-@media print{header,.toolbar{display:none}body{background:white}.report{box-shadow:none;padding:0}}
-</style></head><body><header><strong>""" + safe_title + """</strong><small>Generated locally • Source-grounded draft • Verify before operational use</small></header>
-<main><div class="toolbar"><input id="search" placeholder="Search report…"><button onclick="document.querySelectorAll('.tree details').forEach(x=>x.open=true)">Expand all</button><button onclick="document.querySelectorAll('.tree details').forEach(x=>x.open=false)">Collapse all</button><button onclick="window.print()">Print / Save PDF</button></div>
-<article class="report" id="report">""" + content + """</article><p class="notice">Interactive report works offline. Mind-map branches can be expanded or collapsed.</p></main>
-<script>document.getElementById('search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('#report p,#report li,#report h1,#report h2,#report h3,.tree summary,.tree-leaf').forEach(x=>{x.style.background=q&&x.textContent.toLowerCase().includes(q)?'#fff1a8':''})});</script>
-</body></html>"""
+:root{--ink:#182437;--muted:#64748b;--line:#dce4ee;--blue:#1769aa;--paper:#fff;--bg:#f2f5f9}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:84px}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.68 "Segoe UI",Arial,sans-serif}
+header{position:sticky;top:0;background:#17243a;color:#fff;padding:13px 22px;z-index:5;box-shadow:0 2px 10px #17243a22}
+header strong{font-size:18px}header small{display:block;color:#cbd7e6}.layout{display:grid;grid-template-columns:270px minmax(0,1fr);gap:22px;max-width:1500px;margin:22px auto;padding:0 18px}
+aside{position:sticky;top:84px;align-self:start;max-height:calc(100vh - 105px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px}
+aside h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:4px 0 12px}
+aside a{display:block;color:#34506d;text-decoration:none;padding:6px 8px;border-radius:6px;font-size:13px}aside a:hover{background:#edf5fc;color:var(--blue)}.nav-l2{padding-left:18px}
+main{min-width:0}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}input,button{padding:10px 13px;border:1px solid #cbd5e1;border-radius:8px;background:white;font:inherit}input{flex:1;min-width:220px}button{cursor:pointer}button:hover{border-color:var(--blue);color:var(--blue)}
+.report{background:var(--paper);padding:clamp(20px,4vw,42px);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 18px #17243a0b}
+h1,h2,h3{line-height:1.3;color:#17243a}h1{font-size:30px}h2{font-size:23px;border-bottom:1px solid var(--line);padding-bottom:9px;margin-top:34px}h3{font-size:18px;margin-top:24px}
+p,li{max-width:90ch}li{margin:6px 0}blockquote{border-left:4px solid #8bb7dc;margin:18px 0;padding:8px 16px;background:#f5f9fd}
+pre{background:#101827;color:#e5edf8;padding:16px;border-radius:8px;overflow:auto;white-space:pre-wrap}.mindmap{border:1px solid var(--line);background:#f8faff;padding:18px;border-radius:10px;margin:18px 0}
+.tree details{margin:7px 0 7px 15px;border-left:2px solid #b8c9e0;padding:5px 0 5px 12px}.tree summary{cursor:pointer;font-weight:600;color:#24466e}.tree-leaf{margin:7px 0 7px 28px;padding:5px 10px;border-left:2px solid #d8e2ef}
+.anchor{opacity:0;margin-left:9px;text-decoration:none;color:var(--blue)}h1:hover .anchor,h2:hover .anchor,h3:hover .anchor{opacity:1}
+mark{background:#ffed9c;padding:0 2px}.hidden-by-search{display:none!important}.notice{color:var(--muted);font-size:12px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}aside{position:static;max-height:230px}}
+@media print{header,aside,.toolbar,.notice{display:none!important}.layout{display:block;margin:0;padding:0}.report{border:0;box-shadow:none;padding:0}body{background:white}}
+</style></head><body><header><strong>""" + safe_title + """</strong><small>Offline team knowledge base • Source-separated chapters • Source fidelity required</small></header>
+<div class="layout"><aside><h2>On this page</h2>""" + nav_html + """</aside><main>
+<div class="toolbar"><input id="search" type="search" placeholder="Search procedures, roles, systems and steps…"><button id="expand">Expand mind maps</button><button id="collapse">Collapse mind maps</button><button onclick="window.print()">Print / Save PDF</button></div>
+<article class="report" id="report">""" + content + """</article><p class="notice">This knowledge page works offline. Search filters content; navigation jumps to chapters and sections.</p>
+</main></div><script>
+const search=document.getElementById('search'),report=document.getElementById('report');
+search.addEventListener('input',()=>{const q=search.value.trim().toLowerCase();report.querySelectorAll('h1,h2,h3,p,li,summary,.tree-leaf').forEach(el=>{el.classList.toggle('hidden-by-search',!!q&&!el.textContent.toLowerCase().includes(q));});});
+document.getElementById('expand').onclick=()=>report.querySelectorAll('.tree details').forEach(x=>x.open=true);
+document.getElementById('collapse').onclick=()=>report.querySelectorAll('.tree details').forEach(x=>x.open=false);
+</script></body></html>"""
 
 
 class AIWorkspace(ttk.Frame):
