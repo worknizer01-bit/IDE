@@ -1,6 +1,7 @@
 """Offline AI Reporter: suggested reports and custom prompts, with staged context-safe reasoning."""
 import html
 import json
+import re
 import os
 import ctypes
 import threading
@@ -197,6 +198,16 @@ class AIWorkspace(ttk.Frame):
         ttk.Combobox(output_row, textvariable=self.output_format, state="readonly", width=25,
                      values=("Interactive HTML webpage", "HTML webpage", "Markdown document", "Plain text")).pack(side="left", padx=(6, 0))
 
+        custom = ttk.LabelFrame(self, text="Custom AI task — your own prompt and deliverable", padding=10)
+        custom.pack(fill="x", expand=False, pady=(0, 8))
+        ttk.Label(custom, text="Describe exactly what you want the offline AI to create (e.g. an HTML dashboard, checklist, matrix, mind map, or another deliverable). This is independent of the suggested reports above.").pack(anchor="w")
+        self.custom_instruction = tk.Text(custom, height=6, wrap="word")
+        self.custom_instruction.pack(fill="x", expand=False, pady=(6, 6))
+        self.custom_instruction.insert("1.0", "Describe your custom deliverable, intended audience, required sections, and preferred structure…")
+        self.custom_run_button = ttk.Button(custom, text="Generate custom AI task", command=lambda: self._run("custom"))
+        self.custom_run_button.pack(anchor="w")
+
+
         suggested = ttk.LabelFrame(self, text="Suggested AI reports", padding=10)
         suggested.pack(fill="x", expand=False, pady=(0, 8))
         ttk.Label(suggested, text="Choose a ready-made report type.").pack(anchor="w")
@@ -208,15 +219,6 @@ class AIWorkspace(ttk.Frame):
         self.report_list.bind("<<ListboxSelect>>", self._select_report)
         self.run_button = ttk.Button(suggested, text="Generate selected suggested report", command=lambda: self._run("suggested"))
         self.run_button.pack(anchor="w")
-
-        custom = ttk.LabelFrame(self, text="Custom AI task — your own prompt and deliverable", padding=10)
-        custom.pack(fill="x", expand=False, pady=(0, 8))
-        ttk.Label(custom, text="Describe exactly what you want the offline AI to create (e.g. an HTML dashboard, checklist, matrix, mind map, or another deliverable). This is independent of the suggested reports above.").pack(anchor="w")
-        self.custom_instruction = tk.Text(custom, height=6, wrap="word")
-        self.custom_instruction.pack(fill="x", expand=False, pady=(6, 6))
-        self.custom_instruction.insert("1.0", "Describe your custom deliverable, intended audience, required sections, and preferred structure…")
-        self.custom_run_button = ttk.Button(custom, text="Generate custom AI task", command=lambda: self._run("custom"))
-        self.custom_run_button.pack(anchor="w")
 
         actions = ttk.Frame(self)
         actions.pack(fill="x", pady=8)
