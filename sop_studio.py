@@ -98,11 +98,11 @@ def stop_local_ai():
 atexit.register(stop_local_ai)
 
 def _image_mime(data):
-    if data.startswith(b"\\x89PNG"): return "image/png"
-    if data.startswith(b"\\xff\\xd8"): return "image/jpeg"
+    if data.startswith(b"\x89PNG"): return "image/png"
+    if data.startswith(b"\xff\xd8"): return "image/jpeg"
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP": return "image/webp"
     if data.startswith(b"BM"): return "image/bmp"
-    if data.startswith((b"II*\\x00", b"MM\\x00*")): return "image/tiff"
+    if data.startswith((b"II*\x00", b"MM\x00*")): return "image/tiff"
     return "image/png"
 
 def call_model(prompt, images=None, timeout=600):
