@@ -2,6 +2,14 @@ name: Build Fully Portable Folder-to-SOP Studio
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/fully-portable-sop-studio
+    paths:
+      - "sop_studio.py"
+      - "requirements-sop-studio.txt"
+      - "tests/**"
+      - ".github/workflows/build-sop-studio.yml"
 
 permissions:
   contents: read
@@ -58,9 +66,17 @@ jobs:
           --collect-all openpyxl
           --collect-all pptx
           --collect-all extract_msg
-          --add-data "models;models"
-          --add-data "runtime;runtime"
           sop_studio.py
+
+      - name: Assemble explicit portable folder
+        shell: pwsh
+        run: |
+          $package = "dist/Folder-to-SOP-Studio"
+          New-Item -ItemType Directory -Force "$package/models", "$package/runtime" | Out-Null
+          Copy-Item "models/*.gguf" "$package/models/"
+          Copy-Item "runtime/*" "$package/runtime/"
+          Get-ChildItem "$package" -Force | Select-Object Name, Length, Mode
+          Get-ChildItem "$package/models" -Filter *.gguf | Select-Object Name, Length
 
       - name: Verify all offline components are present
         shell: pwsh
