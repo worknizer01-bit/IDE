@@ -342,11 +342,6 @@ class Studio(tk.Tk):
     def start(self):
         if not self.root_dir:
             messagebox.showinfo(APP,"Choose the main documentation folder first.");return
-        try:
-            ensure_local_ai()
-        except Exception as exc:
-            messagebox.showerror(APP, f"Bundled offline AI could not start:\\n{exc}")
-            return
         self.cancel.clear();self.start_btn.configure(state="disabled");self.stop_btn.configure(state="normal")
         self.worker=threading.Thread(target=self._scan_worker,daemon=True);self.worker.start()
     def stop(self):
@@ -354,6 +349,12 @@ class Studio(tk.Tk):
         self.status.set("Stop requested. Finishing the current model call, saving progress, then consolidating completed files…")
         self.write("STOP REQUESTED — current file/call will finish safely; saved analyses will be finalized.")
     def _scan_worker(self):
+        self.events.put(("status","Starting bundled offline AI engine (first startup may take a little while)…"))
+        try:
+            ensure_local_ai()
+        except Exception as exc:
+            self.events.put(("startup_error",str(exc)))
+            return
         self.work_dir.mkdir(exist_ok=True)
         manifest_path=self._manifest()
         try: manifest=json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {"root":str(self.root_dir),"items":{}}
@@ -403,6 +404,10 @@ class Studio(tk.Tk):
                     self.status.set(f"Final SOP ready: {e[2]} analyzed files out of {e[3]} saved records.")
                     self.write(f"FINAL HTML: {e[1]}")
                     messagebox.showinfo(APP,f"Final SOP created:\n{e[1]}\n\nOpen it in your browser, enable Edit, then Save edited HTML.")
+                elif kind=="startup_error":
+                    self.start_btn.configure(state="normal");self.stop_btn.configure(state="disabled")
+                    self.status.set("Bundled offline AI could not start.")
+                    self.write("AI STARTUP ERROR: "+e[1]);messagebox.showerror(APP,"Bundled offline AI could not start:\\n"+e[1])
                 elif kind=="final_error":
                     self.start_btn.configure(state="normal");self.status.set("Finalization failed.")
                     self.write("FINALIZATION ERROR: "+e[1]);messagebox.showerror(APP,e[1])
