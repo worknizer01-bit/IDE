@@ -15,11 +15,12 @@ from .offline_ai import OfflineAI, MODEL_FILENAME
 CUSTOM_TASK_LABEL = "Custom task — write your own prompt"
 
 PRESETS = {
-    "IT knowledge guide & mind map": """Transform the supplied IT procedures into a practical team knowledge guide for new joiners and existing team members. This is DOCUMENTATION REWRITING, NOT DOCUMENT AUDIT, risk assessment, compliance review, or critique.
-Create a readable guide with one clearly separated chapter per source document. Never merge unrelated documents or procedures. Preserve each document's actual process order, terminology, role names, system names, conditions, approvals, and operational details. Rewrite awkward wording into plain, direct language without changing meaning.
-For EACH source document, use only sections supported by that source: (1) clear procedure title, (2) What this is for, (3) When to use it, (4) Who is involved, (5) Before you start, (6) Systems and tools, (7) Step-by-step procedure with numbered steps, (8) Decision points / alternative cases, (9) Expected outcome, (10) Exceptions and escalation, (11) Related procedures. Omit sections with no source information; do not fill gaps from general knowledge. Keep all source documents separate and identify each chapter by its exact source filename.
-Do not add confidence scores, AI reasoning, unsupported statements, omissions, contradictions, assumptions, recommendations, audit findings, or generic quality-review sections. Do not invent facts, owners, approvals, URLs, or process steps. If a step is unclear in the source, preserve its meaning and briefly label the unclear point as Clarification needed rather than guessing. Exclude credential values and personal contact details.
-Also provide a compact Mermaid mindmap as an optional overview, with one root and one first-level branch per source document; nest meaningful topics under their own document only. The main deliverable is the readable guide, not the mindmap. Output clear Markdown suitable for an interactive HTML knowledge page. No AI chain-of-thought.""",
+    "IT knowledge guide & mind map": """Rewrite IT source documents into a concise, practical team knowledge guide for new joiners. This is knowledge transformation, NOT an audit or document critique.
+SOURCE FIDELITY IS THE TOP PRIORITY. Work on ONE source file at a time. Keep its exact filename as the chapter source. Never combine different files into one procedure, even if topics look similar.
+Write only information needed to perform or understand the documented task. Preserve the original order of steps, exact role/team names, system names, menu labels, approvals, conditions, values and exceptions. Improve grammar and clarity, but do not change meaning.
+Use this compact structure only when supported: (1) Purpose — one sentence; (2) Use when — one sentence; (3) Before you start — short bullets; (4) Procedure — numbered actionable steps in source order; (5) Decision / exception — only documented branches; (6) Result — one sentence if explicit. OMIT every empty or unsupported section. Do not create generic roles, prerequisites, systems, expected outcomes, escalation paths or related-procedure sections.
+Do not repeat the same instruction in multiple sections. Do not add introductions, executive summaries, conclusions, AI reasoning, confidence scores, audit findings, assumptions, recommendations, generic warnings or filler. Never invent or infer missing details. If source wording is unclear, retain the closest faithful wording and append [Clarification needed] to that exact step.
+Keep separate procedures inside one source file as separate subheadings. Keep different source files as separate chapters. Cite the exact relative source path below each chapter. Exclude credential values and personal contact details. Output concise Markdown only. No chain-of-thought.""",
     "Communication matrix": "Create a communication and responsibility matrix with activity, initiating role, responsible team, stakeholder, channel, trigger, evidence, escalation and source reference. Do not infer owners or channels.",
     "SOP / procedure summary": "Create a structured SOP with purpose, scope, roles, prerequisites, numbered steps, decisions, exceptions, escalation, evidence and review checklist. Flag missing details.",
     "Process inventory": "Build a process inventory with purpose, trigger, inputs, outputs, systems, roles, dependencies, risks and source files.",
@@ -148,7 +149,7 @@ def interactive_html(title, body):
     safe_title = html.escape(title)
     content = _markdown_html(str(body))
     # Add stable anchors to chapter headings and build a searchable navigation tree.
-    heading_re = re.compile(r'<h([1-3])>(.*?)</h\\1>', re.I)
+    heading_re = re.compile(r'<h([1-3])>(.*?)</h\1>', re.I)
     nav = []
     counts = {}
     def anchor(match):
@@ -179,17 +180,24 @@ pre{background:#101827;color:#e5edf8;padding:16px;border-radius:8px;overflow:aut
 .tree details{margin:7px 0 7px 15px;border-left:2px solid #b8c9e0;padding:5px 0 5px 12px}.tree summary{cursor:pointer;font-weight:600;color:#24466e}.tree-leaf{margin:7px 0 7px 28px;padding:5px 10px;border-left:2px solid #d8e2ef}
 .anchor{opacity:0;margin-left:9px;text-decoration:none;color:var(--blue)}h1:hover .anchor,h2:hover .anchor,h3:hover .anchor{opacity:1}
 mark{background:#ffed9c;padding:0 2px}.hidden-by-search{display:none!important}.notice{color:var(--muted);font-size:12px}
+body.dark{--ink:#e6edf7;--muted:#a8b6c8;--line:#34445a;--paper:#172438;--bg:#0e1726}body.dark h1,body.dark h2,body.dark h3{color:#e6edf7}body.dark aside,body.dark input,body.dark button{background:#172438;color:#e6edf7;border-color:#34445a}body.dark .mindmap,body.dark blockquote{background:#1c2d44}body.dark .tree summary{color:#b9d8f5}
+.toolbar button{white-space:nowrap}.toolbar button:focus-visible,.toolbar input:focus-visible,a:focus-visible{outline:3px solid #7db8ee;outline-offset:2px}.report{font-size:15px;transition:font-size .15s}.report h2{scroll-margin-top:90px}
 @media(max-width:850px){.layout{grid-template-columns:1fr}aside{position:static;max-height:230px}}
 @media print{header,aside,.toolbar,.notice{display:none!important}.layout{display:block;margin:0;padding:0}.report{border:0;box-shadow:none;padding:0}body{background:white}}
 </style></head><body><header><strong>""" + safe_title + """</strong><small>Offline team knowledge base • Source-separated chapters • Source fidelity required</small></header>
 <div class="layout"><aside><h2>On this page</h2>""" + nav_html + """</aside><main>
-<div class="toolbar"><input id="search" type="search" placeholder="Search procedures, roles, systems and steps…"><button id="expand">Expand mind maps</button><button id="collapse">Collapse mind maps</button><button onclick="window.print()">Print / Save PDF</button></div>
+<div class="toolbar"><input id="search" type="search" placeholder="Search procedures, roles, systems and steps…"><button id="expand">Expand all</button><button id="collapse">Collapse all</button><button id="fontDown" aria-label="Decrease text size">A−</button><button id="fontUp" aria-label="Increase text size">A+</button><button id="theme">Dark mode</button><button onclick="window.print()">Print / Save PDF</button></div>
 <article class="report" id="report">""" + content + """</article><p class="notice">This knowledge page works offline. Search filters content; navigation jumps to chapters and sections.</p>
 </main></div><script>
 const search=document.getElementById('search'),report=document.getElementById('report');
-search.addEventListener('input',()=>{const q=search.value.trim().toLowerCase();report.querySelectorAll('h1,h2,h3,p,li,summary,.tree-leaf').forEach(el=>{el.classList.toggle('hidden-by-search',!!q&&!el.textContent.toLowerCase().includes(q));});});
-document.getElementById('expand').onclick=()=>report.querySelectorAll('.tree details').forEach(x=>x.open=true);
-document.getElementById('collapse').onclick=()=>report.querySelectorAll('.tree details').forEach(x=>x.open=false);
+const searchable=()=>Array.from(report.querySelectorAll('h1,h2,h3,p,li,summary,.tree-leaf'));
+search.addEventListener('input',()=>{const q=search.value.trim().toLowerCase();searchable().forEach(el=>{el.classList.toggle('hidden-by-search',!!q&&!el.textContent.toLowerCase().includes(q));});report.querySelectorAll('details').forEach(d=>{if(q&&d.textContent.toLowerCase().includes(q))d.open=true;});});
+document.getElementById('expand').onclick=()=>report.querySelectorAll('details').forEach(x=>x.open=true);
+document.getElementById('collapse').onclick=()=>report.querySelectorAll('details').forEach(x=>x.open=false);
+let fontSize=15;document.getElementById('fontUp').onclick=()=>{fontSize=Math.min(21,fontSize+1);report.style.fontSize=fontSize+'px';};
+document.getElementById('fontDown').onclick=()=>{fontSize=Math.max(12,fontSize-1);report.style.fontSize=fontSize+'px';};
+document.getElementById('theme').onclick=e=>{document.body.classList.toggle('dark');e.currentTarget.textContent=document.body.classList.contains('dark')?'Light mode':'Dark mode';};
+
 </script></body></html>"""
 
 
@@ -432,10 +440,10 @@ class AIWorkspace(ttk.Frame):
                             ))
                         file_summaries = reduced
                     guide = engine.run(
-                        "Rewrite this ONE source document as a clear practical procedure chapter for team members. Use plain language while preserving operational meaning and order. Include purpose, when to use, roles, prerequisites, systems, numbered steps, decision cases, expected outcome, exceptions and related procedures only where the source supports them. Keep it separate from all other files. Do not audit, score, critique, infer, recommend, or invent. No generic gap or quality sections. Mention the exact source filename.",
-                        "\n\n".join(file_summaries), max_tokens=1050
+                        "Rewrite this ONE source file as a concise, practical instruction for a new team member. Maximum 350 words unless the source genuinely requires more. Preserve the source's actual step order, exact roles, systems, labels, approvals, conditions and exceptions. Keep separate procedures within this file separate. Include only actionable source-supported details. Use at most: one-sentence purpose; numbered steps; documented decision/exception branches; one-sentence result if explicit. Omit unsupported or empty sections. Remove repeated wording, filler, generic introductions and conclusions. Do not add roles, prerequisites, systems, steps, explanations, assumptions, recommendations or audit commentary. Never guess. Mark unclear source wording [Clarification needed]. Keep the exact source filename in the chapter heading.",
+                        "\n\n".join(file_summaries), max_tokens=720
                     )
-                    knowledge_guides.append("## " + Path(relative).stem + "\n\n**Source:** " + relative + "\n\n" + guide)
+                    knowledge_guides.append("## " + Path(relative).stem + "\n\n**Source file:** `" + relative + "`\n\n" + guide)
                     self._append_output("\n\n### Knowledge chapter created: " + relative + "\n" + guide + "\n")
                 if was_stopped:
                     break
