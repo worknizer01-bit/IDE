@@ -52,7 +52,7 @@ def _startup_log_tail():
         return "No engine log was created."
     try:
         lines = _server_log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        return "\\n".join(lines[-35:]) or "The engine log is empty."
+        return "\n".join(lines[-35:]) or "The engine log is empty."
     except Exception as exc:
         return f"Could not read engine log: {exc}"
 
@@ -86,7 +86,7 @@ def ensure_local_ai(timeout=360):
         log_root.mkdir(parents=True, exist_ok=True)
         _server_log_path = log_root / "llama-server-startup.log"
         _server_log_handle = open(_server_log_path, "ab", buffering=0)
-        _server_log_handle.write((f"\\n\\n===== Startup {datetime.now().isoformat()} =====\\n").encode("utf-8"))
+        _server_log_handle.write((f"\n\n===== Startup {datetime.now().isoformat()} =====\n").encode("utf-8"))
         _server_process = subprocess.Popen(command, cwd=str(application_root()),
                                            stdin=subprocess.DEVNULL, stdout=_server_log_handle,
                                            stderr=subprocess.STDOUT, creationflags=flags)
@@ -99,14 +99,14 @@ def ensure_local_ai(timeout=360):
                 _server_log_handle.close()
                 _server_log_handle = None
             raise RuntimeError("The bundled AI engine exited during startup. Diagnostic log: "
-                               + str(_server_log_path) + "\\n\\n" + _startup_log_tail())
+                               + str(_server_log_path) + "\n\n" + _startup_log_tail())
         try:
             with urllib.request.urlopen(SERVER_URL + "/health", timeout=3):
                 return
         except Exception as exc:
             last_error = exc
             time.sleep(1)
-    raise RuntimeError(f"The bundled AI engine did not become ready within {timeout} seconds: {last_error}. Diagnostic log: {_server_log_path}\\n\\n{_startup_log_tail()}")
+    raise RuntimeError(f"The bundled AI engine did not become ready within {timeout} seconds: {last_error}. Diagnostic log: {_server_log_path}\n\n{_startup_log_tail()}")
 
 def stop_local_ai():
     global _server_process, _server_log_handle
@@ -434,7 +434,7 @@ class Studio(tk.Tk):
                 elif kind=="startup_error":
                     self.start_btn.configure(state="normal");self.stop_btn.configure(state="disabled")
                     self.status.set("Bundled offline AI could not start.")
-                    self.write("AI STARTUP ERROR: "+e[1]);messagebox.showerror(APP,"Bundled offline AI could not start:\\n"+e[1])
+                    self.write("AI STARTUP ERROR: "+e[1]);messagebox.showerror(APP,"Bundled offline AI could not start:\n"+e[1])
                 elif kind=="final_error":
                     self.start_btn.configure(state="normal");self.status.set("Finalization failed.")
                     self.write("FINALIZATION ERROR: "+e[1]);messagebox.showerror(APP,e[1])
