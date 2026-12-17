@@ -40,6 +40,11 @@ jobs:
         with:
           arch: x64
 
+      - name: Set up MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Build llama.cpp CPU runtime (baseline x86-64, no GPU required)
         shell: pwsh
         run: |
