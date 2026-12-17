@@ -122,6 +122,10 @@ jobs:
           $mmproj = Join-Path $package "models/mmproj-gemma-4-E2B-it-Q8_0.gguf"
           $stdout = Join-Path $env:RUNNER_TEMP "llama-smoke.stdout.log"
           $stderr = Join-Path $env:RUNNER_TEMP "llama-smoke.stderr.log"
+          # Deliberately remove Visual Studio/Git/Python paths: the package must run
+          # with only its own DLLs and standard Windows system DLLs available.
+          $env:PATH = "$(Resolve-Path (Join-Path $package 'runtime'));$env:SystemRoot\System32;$env:SystemRoot"
+          Write-Host "Isolated smoke-test PATH: $env:PATH"
           $args = @("--model", $model, "--mmproj", $mmproj, "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "8192", "--n-gpu-layers", "0", "--threads", "4", "--jinja", "--no-mmproj-offload", "--no-webui")
           $proc = Start-Process -FilePath $server -ArgumentList $args -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           try {
