@@ -1,0 +1,37 @@
+name: Build Folder-to-SOP Studio
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "sop_studio.py"
+      - "requirements-sop-studio.txt"
+      - ".github/workflows/build-sop-studio.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-sop-studio.txt pyinstaller
+      - name: Compile-check application
+        run: python -m py_compile sop_studio.py
+      - name: Build portable Windows executable
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name Folder-to-SOP-Studio --collect-all fitz --collect-all docx --collect-all openpyxl --collect-all pptx --collect-all extract_msg sop_studio.py
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Folder-to-SOP-Studio-Windows
+          path: dist/Folder-to-SOP-Studio.exe
+          if-no-files-found: error
+          retention-days: 30
