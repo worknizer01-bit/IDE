@@ -93,6 +93,36 @@ jobs:
           }
           & "dist/Folder-to-SOP-Studio/runtime/llama-server.exe" --version
 
+      - name: Smoke-test bundled AI startup and model loading
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $package = "dist/Folder-to-SOP-Studio"
+          $server = Join-Path $package "runtime/llama-server.exe"
+          $model = Join-Path $package "models/gemma-4-E2B-it-Q4_0.gguf"
+          $mmproj = Join-Path $package "models/mmproj-gemma-4-E2B-it-Q8_0.gguf"
+          $stdout = Join-Path $env:RUNNER_TEMP "llama-smoke.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "llama-smoke.stderr.log"
+          $args = @("--model", $model, "--mmproj", $mmproj, "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "8192", "--n-gpu-layers", "0", "--threads", "4", "--jinja", "--no-mmproj-offload", "--no-webui")
+          $proc = Start-Process -FilePath $server -ArgumentList $args -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 720; $i++) {
+              if ($proc.HasExited) { throw "llama-server exited with code $($proc.ExitCode) before becoming healthy." }
+              try {
+                $response = Invoke-WebRequest -Uri "http://127.0.0.1:18932/health" -TimeoutSec 2
+                if ($response.StatusCode -eq 200) { $ready = $true; break }
+              } catch {}
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready) { throw "llama-server did not become healthy within 12 minutes." }
+            Write-Host "Bundled model and vision projector loaded; local health endpoint is ready."
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+          if (Test-Path $stdout) { Get-Content $stdout -Tail 60 }
+          if (Test-Path $stderr) { Get-Content $stderr -Tail 60 }
+
       - name: Upload complete portable package
         uses: actions/upload-artifact@v4
         with:
