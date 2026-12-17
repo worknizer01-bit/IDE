@@ -61,11 +61,11 @@ def extract_doc(path: Path):
             for i, page in enumerate(pdf):
                 txt = page.get_text("text").strip()
                 if txt: text_parts.append(f"[PDF page {i+1}]\n{txt}")
-                # Page renders ensure screenshots, scans, diagrams and callouts reach the vision model.
-                if i < 80:
-                    pix = page.get_pixmap(matrix=fitz.Matrix(1.25, 1.25), alpha=False)
+                # Render pages with embedded images or almost no text (likely scans).
+                if i < 60 and (page.get_images(full=True) or len(txt) < 100):
+                    pix = page.get_pixmap(matrix=fitz.Matrix(1.0, 1.0), alpha=False)
                     images.append(base64.b64encode(pix.tobytes("png")).decode())
-        if len(pdf) > 80: notes.append("PDF exceeds 80 pages; later pages were text-extracted but not rendered for vision.")
+        if len(pdf) > 60: notes.append("PDF exceeds 60 pages; only image-heavy/sparse-text pages in the first 60 were rendered for vision.")
         return "\n\n".join(text_parts), images, notes
     if ext == ".docx":
         from docx import Document
@@ -160,8 +160,47 @@ def analyze_one(path, root, cancel):
             "complete": (not cancel.is_set() and len(results) >= len(pieces))}
 
 def make_html(title, markdown, sources):
-    # Preserve model Markdown safely in a preformatted editable article. Browser edit mode is native.
-    body = html.escape(markdown).replace("\n", "<br>\n")
+    # Convert the model's Markdown subset into real semantic HTML for readable navigation.
+    lines = str(markdown).splitlines()
+    rendered, paragraph, list_tag = [], [], None
+    def flush_p():
+        if paragraph:
+            rendered.append("<p>" + " ".join(html.escape(x) for x in paragraph) + "</p>")
+            paragraph.clear()
+    def close_list():
+        nonlocal_dummy = None
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            flush_p()
+            if list_tag:
+                rendered.append(f"</{list_tag}>"); list_tag = None
+        elif stripped.startswith("#"):
+            flush_p()
+            if list_tag:
+                rendered.append(f"</{list_tag}>"); list_tag = None
+            level = min(4, len(stripped) - len(stripped.lstrip("#")))
+            label = stripped[level:].strip()
+            rendered.append(f"<h{level}>{html.escape(label)}</h{level}>")
+        elif re.match(r"^[-*]\\s+", stripped):
+            flush_p()
+            if list_tag != "ul":
+                if list_tag: rendered.append(f"</{list_tag}>")
+                rendered.append("<ul>"); list_tag = "ul"
+            rendered.append("<li>" + html.escape(re.sub(r"^[-*]\\s+", "", stripped)) + "</li>")
+        elif re.match(r"^\\d+[.)]\\s+", stripped):
+            flush_p()
+            if list_tag != "ol":
+                if list_tag: rendered.append(f"</{list_tag}>")
+                rendered.append("<ol>"); list_tag = "ol"
+            rendered.append("<li>" + html.escape(re.sub(r"^\\d+[.)]\\s+", "", stripped)) + "</li>")
+        else:
+            if list_tag:
+                rendered.append(f"</{list_tag}>"); list_tag = None
+            paragraph.append(stripped)
+    flush_p()
+    if list_tag: rendered.append(f"</{list_tag}>")
+    body = "\\n".join(rendered)
     source_html = "".join(f"<li>{html.escape(s)}</li>" for s in sources)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title><style>
@@ -183,6 +222,7 @@ h1,h2,h3{{line-height:1.3}}h2{{border-bottom:1px solid var(--line);padding-botto
 <div id="content" contenteditable="false"><h1 id="sop">{html.escape(title)}</h1><div>{body}</div><h2 id="sources">Source register</h2><ul>{source_html}</ul></div></div></div>
 <script>
 function toggleEdit(){{let e=document.getElementById('content');e.contentEditable=e.contentEditable!=='true';}}
+document.addEventListener('DOMContentLoaded',()=>{{let nav=document.querySelector('nav');document.querySelectorAll('#content h2,#content h3').forEach((h,i)=>{{if(!h.id)h.id='section-'+i;let a=document.createElement('a');a.href='#'+h.id;a.textContent=h.textContent;a.style.paddingLeft=h.tagName==='H3'?'18px':'6px';nav.appendChild(a);}});}});
 function downloadHtml(){{let d='<!doctype html>'+document.documentElement.outerHTML;let b=new Blob([d],{{type:'text/html;charset=utf-8'}});let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='Consolidated_IT_SOP.html';a.click();URL.revokeObjectURL(a.href);}}
 </script></body></html>"""
 
