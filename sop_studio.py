@@ -156,7 +156,8 @@ def analyze_one(path, root, cancel):
             results.append(call_model(prompt))
     return {"path": rel, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "analyzed_at": datetime.now().isoformat(timespec="seconds"),
-            "analysis": "\n\n".join(results), "notes": notes, "error": ""}
+            "analysis": "\n\n".join(results), "notes": notes, "error": "",
+            "complete": (not cancel.is_set() and len(results) >= len(pieces))}
 
 def make_html(title, markdown, sources):
     # Preserve model Markdown safely in a preformatted editable article. Browser edit mode is native.
@@ -250,7 +251,7 @@ class Studio(tk.Tk):
             if self.cancel.is_set(): break
             rel=str(path.relative_to(self.root_dir))
             digest=hashlib.sha256(path.read_bytes()).hexdigest()
-            if rel in done and done[rel].get("sha256")==digest and done[rel].get("analysis"):
+            if rel in done and done[rel].get("sha256")==digest and done[rel].get("analysis") and done[rel].get("complete", True):
                 self.events.put(("log",f"SKIP already analyzed: {rel}"));continue
             self.events.put(("status",f"Analyzing {i}/{len(self.files)}: {rel}"))
             try:
@@ -277,13 +278,21 @@ class Studio(tk.Tk):
                     self.start_btn.configure(state="normal");self.stop_btn.configure(state="disabled")
                     self.status.set("Scan stopped/completed. Consolidating saved analyses…")
                     threading.Thread(target=self._final_worker,args=(Path(e[1]),),daemon=True).start()
+                elif kind=="done":
+                    self.start_btn.configure(state="normal");self.stop_btn.configure(state="disabled")
+                    self.status.set(f"Final SOP ready: {e[2]} analyzed files out of {e[3]} saved records.")
+                    self.write(f"FINAL HTML: {e[1]}")
+                    messagebox.showinfo(APP,f"Final SOP created:\n{e[1]}\n\nOpen it in your browser, enable Edit, then Save edited HTML.")
+                elif kind=="final_error":
+                    self.start_btn.configure(state="normal");self.status.set("Finalization failed.")
+                    self.write("FINALIZATION ERROR: "+e[1]);messagebox.showerror(APP,e[1])
         except queue.Empty:pass
         self.after(200,self._poll)
     def _final_worker(self,manifest_path):
         try:
             data=json.loads(manifest_path.read_text(encoding="utf-8"))
             items=list(data.get("items",{}).values())
-            successful=[x for x in items if x.get("analysis")]
+            successful=[x for x in items if x.get("analysis") and x.get("complete", True)]
             if not successful: raise RuntimeError("No completed analyses are available yet.")
             # Hierarchical consolidation prevents the old 8k-context overflow.
             batches=[]
@@ -324,22 +333,4 @@ Do not collapse separate processes into one. Historical email cases and forms ar
     def destroy(self):super().destroy()
 
 if __name__=="__main__":
-    app=Studio()
-    # Handle finalizer messages in the same Tk event loop.
-    def poll_extra():
-        try:
-            while True:
-                e=app.events.get_nowait()
-                if e[0]=="done":
-                    app.start_btn.configure(state="normal");app.stop_btn.configure(state="disabled")
-                    app.status.set(f"Final SOP ready: {e[2]} analyzed files out of {e[3]} saved records.")
-                    app.write(f"FINAL HTML: {e[1]}")
-                    messagebox.showinfo(APP,f"Final SOP created:\n{e[1]}\n\nOpen it in your browser, enable Edit, then Save edited HTML.")
-                elif e[0]=="final_error":
-                    app.start_btn.configure(state="normal");app.status.set("Finalization failed.")
-                    app.write("FINALIZATION ERROR: "+e[1]);messagebox.showerror(APP,e[1])
-                else: app.events.put(e);break
-        except queue.Empty:pass
-        app.after(400,poll_extra)
-    app.after(400,poll_extra)
-    app.mainloop()
+    Studio().mainloop()
