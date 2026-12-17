@@ -2,18 +2,15 @@ name: Build Fully Portable Folder-to-SOP Studio
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main, feature/fully-portable-sop-studio]
-    paths:
-      - "sop_studio.py"
-      - "requirements-sop-studio.txt"
-      - ".github/workflows/build-sop-studio.yml"
 
 permissions:
   contents: read
 
 jobs:
   build:
+    concurrency:
+      group: portable-sop-studio-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
