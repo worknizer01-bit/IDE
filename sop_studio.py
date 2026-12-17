@@ -117,8 +117,8 @@ def ensure_local_ai(timeout=360):
                 "",
                 _startup_log_tail(),
             ]
-            raise RuntimeError("The bundled AI engine exited during startup.\\n\\n"
-                               + "\\n".join(details))
+            raise RuntimeError("The bundled AI engine exited during startup.\n\n"
+                               + "\n".join(details))
         try:
             with urllib.request.urlopen(SERVER_URL + "/health", timeout=3):
                 return
