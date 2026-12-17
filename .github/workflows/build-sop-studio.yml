@@ -39,34 +39,18 @@ jobs:
         shell: pwsh
         run: |
           git clone --depth 1 https://github.com/ggml-org/llama.cpp.git runtime-src
-          cmake -S runtime-src -B runtime-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF -DGGML_FMA=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_VULKAN=OFF -DGGML_CUDA=OFF -DGGML_SYCL=OFF -DGGML_RPC=OFF -DGGML_METAL=OFF -DGGML_OPENCL=OFF
+          cmake -S runtime-src -B runtime-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF -DGGML_FMA=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_VULKAN=OFF -DGGML_CUDA=OFF -DGGML_SYCL=OFF -DGGML_RPC=OFF -DGGML_METAL=OFF -DGGML_OPENCL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           cmake --build runtime-src/build --config Release --target llama-server -j 4
           $server = Get-ChildItem runtime-src/build -Recurse -Filter llama-server.exe | Select-Object -First 1
-          if (-not $server) { throw "llama-server.exe was not produced by the build." }
+          if (-not $server) { throw "llama-server.exe was not produced by the MSVC build." }
           New-Item -ItemType Directory -Force runtime | Out-Null
           Copy-Item $server.FullName runtime/
-          # Bundle all DLLs produced with llama-server from the complete build output,
-          # not only the executable's immediate directory.
           Get-ChildItem runtime-src/build -Recurse -Filter *.dll | ForEach-Object {
             Copy-Item $_.FullName runtime/ -Force
           }
-          # Bundle the Microsoft Visual C++ runtime so target PCs do not need an installed redistributable.
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          if (Test-Path $vswhere) {
-            $vs = & $vswhere -latest -products * -property installationPath
-            if ($vs) {
-              $redistRoot = Join-Path $vs "VC/Redist/MSVC"
-              if (Test-Path $redistRoot) {
-                Get-ChildItem $redistRoot -Recurse -Include vcruntime140.dll,vcruntime140_1.dll,msvcp140.dll,concrt140.dll,vcomp140.dll |
-                  Where-Object { $_.FullName -match "x64" } |
-                  ForEach-Object { Copy-Item $_.FullName runtime/ -Force }
-              }
-            }
-          }
           if (-not (Test-Path runtime/llama-server.exe)) { throw "Runtime packaging failed." }
-          Write-Host "Bundled runtime DLLs:"
-          Get-ChildItem runtime -Filter *.dll | Select-Object Name, Length
-
+          Write-Host "Runtime directory contents:"
+          Get-ChildItem runtime | Select-Object Name, Length
       - name: Download bundled Gemma 4 E2B model and vision projector
         run: |
           python -c "from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='ggml-org/gemma-4-E2B-it-GGUF', filename='gemma-4-E2B-it-Q4_0.gguf', local_dir='models'); hf_hub_download(repo_id='ggml-org/gemma-4-E2B-it-GGUF', filename='mmproj-gemma-4-E2B-it-Q8_0.gguf', local_dir='models')"
@@ -83,22 +67,30 @@ jobs:
           @'
           import pefile
           from pathlib import Path
+          import os
           root = Path("runtime")
           exe = root / "llama-server.exe"
           pe = pefile.PE(str(exe))
           imports = sorted({entry.dll.decode("ascii", "replace") for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])})
-          print("llama-server.exe imported DLLs:")
+          system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+          system_dirs = [system_root / "System32", system_root]
           missing = []
+          print("llama-server.exe imported DLLs:")
           for name in imports:
-              found = list(root.glob(name))
-              if not found:
+              packaged = list(root.glob(name))
+              windows = any((folder / name).is_file() for folder in system_dirs)
+              if packaged:
+                  state = "PACKAGED"
+              elif windows or name.lower().startswith("api-ms-win-"):
+                  state = "WINDOWS"
+              else:
+                  state = "MISSING"
                   missing.append(name)
-              print(("FOUND " if found else "MISSING ") + name)
+              print(f"{state} {name}")
           if missing:
-              print("Missing direct imports: " + ", ".join(missing))
+              print("Missing non-system direct imports: " + ", ".join(missing))
               raise SystemExit(2)
           '@ | python -
-
       - name: Build portable Windows folder
         run: >
           pyinstaller --noconfirm --clean --onedir --windowed
