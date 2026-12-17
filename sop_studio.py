@@ -282,8 +282,14 @@ class Studio(tk.Tk):
         manifest_path=self._manifest()
         try: manifest=json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {"root":str(self.root_dir),"items":{}}
         except Exception: manifest={"root":str(self.root_dir),"items":{}}
-        self.files=sorted(p for p in self.root_dir.rglob("*") if p.is_file() and self.work_dir not in p.parents and p.suffix.lower() in SUPPORTED)
+        all_files=sorted(p for p in self.root_dir.rglob("*") if p.is_file() and self.work_dir not in p.parents)
+        self.files=[p for p in all_files if p.suffix.lower() in SUPPORTED]
         done=manifest.get("items",{})
+        manifest["inventory"]=[{"path":str(p.relative_to(self.root_dir)),"extension":p.suffix.lower() or "[no extension]",
+                                "bytes":p.stat().st_size,"status":"Queued for analysis" if p.suffix.lower() in SUPPORTED else "Not analyzed — unsupported/binary format"}
+                               for p in all_files]
+        manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+        self.events.put(("log",f"Inventory: {len(all_files)} files in all folders; {len(self.files)} supported for AI analysis; {len(all_files)-len(self.files)} will be listed for attention."))
         self.events.put(("total",len(self.files)))
         for i,path in enumerate(self.files,1):
             if self.cancel.is_set(): break
@@ -352,6 +358,8 @@ Use a navigable hierarchy: overview and how to use; document scope and source co
 Do not collapse separate processes into one. Historical email cases and forms are evidence, not automatically policy. Distinguish confirmed steps from [Not documented] and [Clarification required]. Cite source paths beside every procedure. Preserve Arabic and English. No invented approvals, owners, credentials, or policies. Output detailed Markdown with headings and concise lists.
 \n\nSOURCE SYNTHESIS:\n"""+batches[0], timeout=900)
             sources=[x["path"] for x in successful]
+            unsupported=[x for x in data.get("inventory",[]) if x.get("status","").startswith("Not analyzed")]
+            sources.extend(f"[NOT ANALYZED — {x['extension']}] {x['path']} ({x['bytes']} bytes)" for x in unsupported)
             out=self.work_dir/"Consolidated_IT_SOP.html"
             out.write_text(make_html("IT Operations — Consolidated SOP & Knowledge Manual",final,sources),encoding="utf-8")
             (self.work_dir/"final_sop.md").write_text(final,encoding="utf-8")
