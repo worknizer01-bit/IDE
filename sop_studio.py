@@ -457,7 +457,9 @@ Do not collapse separate processes into one. Historical email cases and forms ar
         os.startfile(str(self.work_dir))
     def _handle_event(self,e):
         pass
-    def destroy(self):\n        stop_local_ai()\n        super().destroy()
+    def destroy(self):
+        stop_local_ai()
+        super().destroy()
 
 if __name__=="__main__":
     Studio().mainloop()
