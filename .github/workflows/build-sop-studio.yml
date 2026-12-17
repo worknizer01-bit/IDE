@@ -1,9 +1,9 @@
-name: Build Folder-to-SOP Studio
+name: Build Fully Portable Folder-to-SOP Studio
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/fully-portable-sop-studio]
     paths:
       - "sop_studio.py"
       - "requirements-sop-studio.txt"
@@ -15,23 +15,76 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install dependencies
+
+      - name: Install document extraction dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-sop-studio.txt pyinstaller
-      - name: Compile-check application
-        run: python -m py_compile sop_studio.py
-      - name: Build portable Windows executable
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name Folder-to-SOP-Studio --collect-all fitz --collect-all docx --collect-all openpyxl --collect-all pptx --collect-all extract_msg sop_studio.py
-      - name: Upload executable
+          pip install -r requirements-sop-studio.txt pyinstaller huggingface_hub hf_xet
+
+      - name: Build llama.cpp CPU runtime (baseline x86-64, no GPU required)
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git runtime-src
+          cmake -S runtime-src -B runtime-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF -DGGML_FMA=OFF -DGGML_OPENMP=ON -DLLAMA_CURL=OFF
+          cmake --build runtime-src/build --config Release --target llama-server -j 4
+          $server = Get-ChildItem runtime-src/build -Recurse -Filter llama-server.exe | Select-Object -First 1
+          if (-not $server) { throw "llama-server.exe was not produced by the build." }
+          New-Item -ItemType Directory -Force runtime | Out-Null
+          Copy-Item $server.FullName runtime/
+          Get-ChildItem $server.DirectoryName -Filter *.dll | Copy-Item -Destination runtime/
+          if (-not (Test-Path runtime/llama-server.exe)) { throw "Runtime packaging failed." }
+
+      - name: Download bundled Gemma 4 E2B model and vision projector
+        run: |
+          python -c "from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='ggml-org/gemma-4-E2B-it-GGUF', filename='gemma-4-E2B-it-Q4_0.gguf', local_dir='models'); hf_hub_download(repo_id='ggml-org/gemma-4-E2B-it-GGUF', filename='mmproj-gemma-4-E2B-it-Q8_0.gguf', local_dir='models')"
+
+      - name: Compile-check application and tests
+        run: |
+          python -m py_compile sop_studio.py
+          python -m unittest discover -s tests -v
+
+      - name: Build portable Windows folder
+        run: >
+          pyinstaller --noconfirm --clean --onedir --windowed
+          --name Folder-to-SOP-Studio
+          --collect-all fitz
+          --collect-all docx
+          --collect-all openpyxl
+          --collect-all pptx
+          --collect-all extract_msg
+          --add-data "models;models"
+          --add-data "runtime;runtime"
+          sop_studio.py
+
+      - name: Verify all offline components are present
+        shell: pwsh
+        run: |
+          $required = @(
+            "dist/Folder-to-SOP-Studio/Folder-to-SOP-Studio.exe",
+            "dist/Folder-to-SOP-Studio/models/gemma-4-E2B-it-Q4_0.gguf",
+            "dist/Folder-to-SOP-Studio/models/mmproj-gemma-4-E2B-it-Q8_0.gguf",
+            "dist/Folder-to-SOP-Studio/runtime/llama-server.exe"
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path $file)) { throw "Missing portable component: $file" }
+            Write-Host "Verified: $file"
+          }
+          & "dist/Folder-to-SOP-Studio/runtime/llama-server.exe" --version
+
+      - name: Upload complete portable package
         uses: actions/upload-artifact@v4
         with:
-          name: Folder-to-SOP-Studio-Windows
-          path: dist/Folder-to-SOP-Studio.exe
+          name: Folder-to-SOP-Studio-Portable-Windows
+          path: dist/Folder-to-SOP-Studio/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30
