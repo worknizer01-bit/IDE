@@ -1,18 +1,21 @@
-"""Folder-to-SOP Studio: resumable local document analysis with Gemma 4 via Ollama.
+"""Folder-to-SOP Studio: fully portable offline Gemma 4 analysis.
 
-Run: python sop_studio.py
-Requires Ollama with gemma4:e4b pulled once; all document analysis is local.
+The Windows package includes llama.cpp, Gemma 4 E2B Q4 weights and its vision
+projector. No Ollama, Python, administrator install, account or internet is
+needed after extracting the package.
 """
 from __future__ import annotations
-import base64, hashlib, html, io, json, os, queue, re, threading, time, urllib.request, urllib.error, zipfile
+import atexit, base64, hashlib, html, io, json, os, queue, re, subprocess, sys, threading, time, urllib.request, urllib.error, zipfile
 from pathlib import Path
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APP = "Folder-to-SOP Studio"
-MODEL = "gemma4:e4b"
-OLLAMA_CHAT = "http://127.0.0.1:11434/api/chat"
+MODEL_FILE = "gemma-4-E2B-it-Q4_0.gguf"
+MMPROJ_FILE = "mmproj-gemma-4-E2B-it-Q8_0.gguf"
+SERVER_URL = "http://127.0.0.1:18932"
+CHAT_URL = SERVER_URL + "/v1/chat/completions"
 SUPPORTED = {".docx", ".doc", ".pdf", ".xlsx", ".xlsm", ".pptx", ".txt", ".md",
              ".csv", ".log", ".ini", ".cfg", ".json", ".xml", ".yaml", ".yml",
              ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".msg"}
@@ -30,24 +33,94 @@ If a detail is absent write [Not documented]. If unclear write [Clarification re
 Do not reproduce passwords, tokens, private keys, personal identity numbers or other secret values.
 Use concise Markdown. Cite source paths inline in square brackets. Do not output hidden reasoning."""
 
-def ollama_available():
-    try:
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=3) as r:
-            data = json.loads(r.read().decode("utf-8"))
-        return data.get("models", [])
-    except Exception:
-        return None
+def application_root():
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+def _model_paths():
+    root = application_root()
+    return root / "models" / MODEL_FILE, root / "models" / MMPROJ_FILE
+
+_server_process = None
+_server_lock = threading.Lock()
+
+def ensure_local_ai(timeout=240):
+    """Start the bundled CPU-only llama-server once and wait for its health endpoint."""
+    global _server_process
+    with _server_lock:
+        model, mmproj = _model_paths()
+        exe = application_root() / "runtime" / "llama-server.exe"
+        missing = [str(p) for p in (exe, model, mmproj) if not p.is_file()]
+        if missing:
+            raise RuntimeError("The portable AI package is incomplete. Missing: " + ", ".join(missing))
+        if _server_process is not None and _server_process.poll() is None:
+            try:
+                with urllib.request.urlopen(SERVER_URL + "/health", timeout=2):
+                    return
+            except Exception:
+                pass
+        if _server_process is not None and _server_process.poll() is not None:
+            _server_process = None
+        threads = max(2, min(8, (os.cpu_count() or 4) - 1))
+        command = [str(exe), "--model", str(model), "--mmproj", str(mmproj),
+                   "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "8192",
+                   "--n-gpu-layers", "0", "--threads", str(threads),
+                   "--no-mmproj-offload", "--no-webui", "--log-disable"]
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        _server_process = subprocess.Popen(command, cwd=str(application_root()),
+                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, creationflags=flags)
+    deadline = time.time() + timeout
+    last_error = None
+    while time.time() < deadline:
+        if _server_process.poll() is not None:
+            raise RuntimeError("The bundled AI engine stopped during startup. Check that the package was fully extracted and that sufficient RAM is available.")
+        try:
+            with urllib.request.urlopen(SERVER_URL + "/health", timeout=3):
+                return
+        except Exception as exc:
+            last_error = exc
+            time.sleep(1)
+    raise RuntimeError(f"The bundled AI engine did not become ready within {timeout} seconds: {last_error}")
+
+def stop_local_ai():
+    global _server_process
+    with _server_lock:
+        if _server_process is not None and _server_process.poll() is None:
+            _server_process.terminate()
+            try:
+                _server_process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                _server_process.kill()
+        _server_process = None
+
+atexit.register(stop_local_ai)
+
+def _image_mime(data):
+    if data.startswith(b"\\x89PNG"): return "image/png"
+    if data.startswith(b"\\xff\\xd8"): return "image/jpeg"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP": return "image/webp"
+    if data.startswith(b"BM"): return "image/bmp"
+    if data.startswith((b"II*\\x00", b"MM\\x00*")): return "image/tiff"
+    return "image/png"
 
 def call_model(prompt, images=None, timeout=600):
-    payload = {"model": MODEL, "stream": False, "messages": [
+    ensure_local_ai()
+    content = [{"type": "text", "text": prompt}]
+    for encoded in (images or [])[:MAX_IMAGES_PER_CALL]:
+        raw = base64.b64decode(encoded)
+        content.append({"type": "image_url", "image_url": {
+            "url": "data:" + _image_mime(raw) + ";base64," + encoded}})
+    payload = {"model": "local-gemma-4", "stream": False, "messages": [
         {"role": "system", "content": SYSTEM},
-        {"role": "user", "content": prompt, **({"images": images} if images else {})}
-    ], "options": {"temperature": 0.1, "num_ctx": 8192}}
-    req = urllib.request.Request(OLLAMA_CHAT, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        {"role": "user", "content": content if images else prompt}
+    ], "temperature": 0.1, "max_tokens": 1800}
+    req = urllib.request.Request(CHAT_URL, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as response:
         result = json.loads(response.read().decode("utf-8"))
-    return result.get("message", {}).get("content", "").strip()
+    return result.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
 
 def extract_doc(path: Path):
     ext = path.suffix.lower()
@@ -269,12 +342,11 @@ class Studio(tk.Tk):
     def start(self):
         if not self.root_dir:
             messagebox.showinfo(APP,"Choose the main documentation folder first.");return
-        models=ollama_available()
-        if models is None:
-            messagebox.showerror(APP,"Ollama is not running. Install/start Ollama and pull gemma4:e4b once. Processing is local after the model is installed.");return
-        names=[m.get("name","") for m in models]
-        if not any(n==MODEL or n.startswith(MODEL+":") for n in names):
-            messagebox.showerror(APP,f"Model {MODEL} is not installed. In a terminal run: ollama pull {MODEL}");return
+        try:
+            ensure_local_ai()
+        except Exception as exc:
+            messagebox.showerror(APP, f"Bundled offline AI could not start:\\n{exc}")
+            return
         self.cancel.clear();self.start_btn.configure(state="disabled");self.stop_btn.configure(state="normal")
         self.worker=threading.Thread(target=self._scan_worker,daemon=True);self.worker.start()
     def stop(self):
@@ -380,7 +452,7 @@ Do not collapse separate processes into one. Historical email cases and forms ar
         os.startfile(str(self.work_dir))
     def _handle_event(self,e):
         pass
-    def destroy(self):super().destroy()
+    def destroy(self):\n        stop_local_ai()\n        super().destroy()
 
 if __name__=="__main__":
     Studio().mainloop()
