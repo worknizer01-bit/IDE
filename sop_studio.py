@@ -94,12 +94,31 @@ def ensure_local_ai(timeout=360):
     last_error = None
     while time.time() < deadline:
         if _server_process.poll() is not None:
+            exit_code = _server_process.returncode
             if _server_log_handle:
                 _server_log_handle.flush()
                 _server_log_handle.close()
                 _server_log_handle = None
-            raise RuntimeError("The bundled AI engine exited during startup. Diagnostic log: "
-                               + str(_server_log_path) + "\n\n" + _startup_log_tail())
+            try:
+                exit_hex = f"0x{(exit_code & 0xFFFFFFFF):08X}"
+            except Exception:
+                exit_hex = "unknown"
+            details = [
+                f"Windows process exit code: {exit_code} ({exit_hex})",
+                f"Engine executable: {exe}",
+                f"Executable exists: {exe.is_file()}",
+                f"Executable size: {exe.stat().st_size if exe.is_file() else 'missing'} bytes",
+                f"Model file: {model}",
+                f"Model size: {model.stat().st_size if model.is_file() else 'missing'} bytes",
+                f"Vision projector: {mmproj}",
+                f"Projector size: {mmproj.stat().st_size if mmproj.is_file() else 'missing'} bytes",
+                f"Working directory: {application_root()}",
+                f"Startup log: {_server_log_path}",
+                "",
+                _startup_log_tail(),
+            ]
+            raise RuntimeError("The bundled AI engine exited during startup.\\n\\n"
+                               + "\\n".join(details))
         try:
             with urllib.request.urlopen(SERVER_URL + "/health", timeout=3):
                 return
