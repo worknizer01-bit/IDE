@@ -44,10 +44,21 @@ def _model_paths():
 
 _server_process = None
 _server_lock = threading.Lock()
+_server_log_handle = None
+_server_log_path = None
 
-def ensure_local_ai(timeout=240):
-    """Start the bundled CPU-only llama-server once and wait for its health endpoint."""
-    global _server_process
+def _startup_log_tail():
+    if not _server_log_path or not _server_log_path.is_file():
+        return "No engine log was created."
+    try:
+        lines = _server_log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return "\\n".join(lines[-35:]) or "The engine log is empty."
+    except Exception as exc:
+        return f"Could not read engine log: {exc}"
+
+def ensure_local_ai(timeout=360):
+    """Start the bundled CPU-only llama-server and retain diagnostics if it exits."""
+    global _server_process, _server_log_handle, _server_log_path
     with _server_lock:
         model, mmproj = _model_paths()
         exe = application_root() / "runtime" / "llama-server.exe"
@@ -62,30 +73,43 @@ def ensure_local_ai(timeout=240):
                 pass
         if _server_process is not None and _server_process.poll() is not None:
             _server_process = None
+            if _server_log_handle:
+                _server_log_handle.close()
+                _server_log_handle = None
         threads = max(2, min(8, (os.cpu_count() or 4) - 1))
         command = [str(exe), "--model", str(model), "--mmproj", str(mmproj),
                    "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "8192",
                    "--n-gpu-layers", "0", "--threads", str(threads),
-                   "--jinja", "--no-mmproj-offload", "--no-webui", "--log-disable"]
+                   "--jinja", "--no-mmproj-offload", "--no-webui"]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        log_root = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / APP / "logs"
+        log_root.mkdir(parents=True, exist_ok=True)
+        _server_log_path = log_root / "llama-server-startup.log"
+        _server_log_handle = open(_server_log_path, "ab", buffering=0)
+        _server_log_handle.write((f"\\n\\n===== Startup {datetime.now().isoformat()} =====\\n").encode("utf-8"))
         _server_process = subprocess.Popen(command, cwd=str(application_root()),
-                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                           stderr=subprocess.DEVNULL, creationflags=flags)
+                                           stdin=subprocess.DEVNULL, stdout=_server_log_handle,
+                                           stderr=subprocess.STDOUT, creationflags=flags)
     deadline = time.time() + timeout
     last_error = None
     while time.time() < deadline:
         if _server_process.poll() is not None:
-            raise RuntimeError("The bundled AI engine stopped during startup. Check that the package was fully extracted and that sufficient RAM is available.")
+            if _server_log_handle:
+                _server_log_handle.flush()
+                _server_log_handle.close()
+                _server_log_handle = None
+            raise RuntimeError("The bundled AI engine exited during startup. Diagnostic log: "
+                               + str(_server_log_path) + "\\n\\n" + _startup_log_tail())
         try:
             with urllib.request.urlopen(SERVER_URL + "/health", timeout=3):
                 return
         except Exception as exc:
             last_error = exc
             time.sleep(1)
-    raise RuntimeError(f"The bundled AI engine did not become ready within {timeout} seconds: {last_error}")
+    raise RuntimeError(f"The bundled AI engine did not become ready within {timeout} seconds: {last_error}. Diagnostic log: {_server_log_path}\\n\\n{_startup_log_tail()}")
 
 def stop_local_ai():
-    global _server_process
+    global _server_process, _server_log_handle
     with _server_lock:
         if _server_process is not None and _server_process.poll() is None:
             _server_process.terminate()
@@ -94,6 +118,9 @@ def stop_local_ai():
             except subprocess.TimeoutExpired:
                 _server_process.kill()
         _server_process = None
+        if _server_log_handle:
+            _server_log_handle.close()
+            _server_log_handle = None
 
 atexit.register(stop_local_ai)
 
