@@ -66,7 +66,7 @@ def ensure_local_ai(timeout=240):
         command = [str(exe), "--model", str(model), "--mmproj", str(mmproj),
                    "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "8192",
                    "--n-gpu-layers", "0", "--threads", str(threads),
-                   "--no-mmproj-offload", "--no-webui", "--log-disable"]
+                   "--jinja", "--no-mmproj-offload", "--no-webui", "--log-disable"]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         _server_process = subprocess.Popen(command, cwd=str(application_root()),
                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
