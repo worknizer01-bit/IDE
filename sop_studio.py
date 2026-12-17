@@ -167,8 +167,6 @@ def make_html(title, markdown, sources):
         if paragraph:
             rendered.append("<p>" + " ".join(html.escape(x) for x in paragraph) + "</p>")
             paragraph.clear()
-    def close_list():
-        nonlocal_dummy = None
     for line in lines:
         stripped = line.strip()
         if not stripped:
@@ -182,25 +180,25 @@ def make_html(title, markdown, sources):
             level = min(4, len(stripped) - len(stripped.lstrip("#")))
             label = stripped[level:].strip()
             rendered.append(f"<h{level}>{html.escape(label)}</h{level}>")
-        elif re.match(r"^[-*]\\s+", stripped):
+        elif re.match(r"^[-*]\s+", stripped):
             flush_p()
             if list_tag != "ul":
                 if list_tag: rendered.append(f"</{list_tag}>")
                 rendered.append("<ul>"); list_tag = "ul"
-            rendered.append("<li>" + html.escape(re.sub(r"^[-*]\\s+", "", stripped)) + "</li>")
-        elif re.match(r"^\\d+[.)]\\s+", stripped):
+            rendered.append("<li>" + html.escape(re.sub(r"^[-*]\s+", "", stripped)) + "</li>")
+        elif re.match(r"^\d+[.)]\s+", stripped):
             flush_p()
             if list_tag != "ol":
                 if list_tag: rendered.append(f"</{list_tag}>")
                 rendered.append("<ol>"); list_tag = "ol"
-            rendered.append("<li>" + html.escape(re.sub(r"^\\d+[.)]\\s+", "", stripped)) + "</li>")
+            rendered.append("<li>" + html.escape(re.sub(r"^\d+[.)]\s+", "", stripped)) + "</li>")
         else:
             if list_tag:
                 rendered.append(f"</{list_tag}>"); list_tag = None
             paragraph.append(stripped)
     flush_p()
     if list_tag: rendered.append(f"</{list_tag}>")
-    body = "\\n".join(rendered)
+    body = "\n".join(rendered)
     source_html = "".join(f"<li>{html.escape(s)}</li>" for s in sources)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title><style>
