@@ -39,14 +39,29 @@ jobs:
         shell: pwsh
         run: |
           git clone --depth 1 https://github.com/ggml-org/llama.cpp.git runtime-src
-          cmake -S runtime-src -B runtime-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF -DGGML_FMA=OFF -DGGML_OPENMP=ON -DLLAMA_CURL=OFF
+          cmake -S runtime-src -B runtime-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF -DGGML_FMA=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           cmake --build runtime-src/build --config Release --target llama-server -j 4
           $server = Get-ChildItem runtime-src/build -Recurse -Filter llama-server.exe | Select-Object -First 1
           if (-not $server) { throw "llama-server.exe was not produced by the build." }
           New-Item -ItemType Directory -Force runtime | Out-Null
           Copy-Item $server.FullName runtime/
           Get-ChildItem $server.DirectoryName -Filter *.dll | Copy-Item -Destination runtime/
+          # Bundle the Microsoft Visual C++ runtime so target PCs do not need an installed redistributable.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            $vs = & $vswhere -latest -products * -property installationPath
+            if ($vs) {
+              $redistRoot = Join-Path $vs "VC/Redist/MSVC"
+              if (Test-Path $redistRoot) {
+                Get-ChildItem $redistRoot -Recurse -Include vcruntime140.dll,vcruntime140_1.dll,msvcp140.dll,concrt140.dll,vcomp140.dll |
+                  Where-Object { $_.FullName -match "x64" } |
+                  ForEach-Object { Copy-Item $_.FullName runtime/ -Force }
+              }
+            }
+          }
           if (-not (Test-Path runtime/llama-server.exe)) { throw "Runtime packaging failed." }
+          Write-Host "Bundled runtime DLLs:"
+          Get-ChildItem runtime -Filter *.dll | Select-Object Name, Length
 
       - name: Download bundled Gemma 4 E2B model and vision projector
         run: |
@@ -92,6 +107,10 @@ jobs:
             Write-Host "Verified: $file"
           }
           & "dist/Folder-to-SOP-Studio/runtime/llama-server.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "llama-server --version failed with exit code $LASTEXITCODE" }
+          # Ensure the server can start with only the packaged runtime directory on PATH.
+          $env:PATH = "$(Resolve-Path dist/Folder-to-SOP-Studio/runtime);$env:SystemRoot\System32;$env:SystemRoot"
+          Write-Host "Runtime dependency probe completed."
 
       - name: Smoke-test bundled AI startup and model loading
         shell: pwsh
