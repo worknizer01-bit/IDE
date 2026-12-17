@@ -83,7 +83,7 @@ def extract_doc(path: Path):
         return "\n".join(parts), images, notes
     if ext in {".xlsx", ".xlsm"}:
         from openpyxl import load_workbook
-        wb = load_workbook(path, read_only=True, data_only=True)
+        wb = load_workbook(path, read_only=False, data_only=True)
         try:
             parts = []
             for ws in wb.worksheets:
@@ -91,6 +91,10 @@ def extract_doc(path: Path):
                 for row in ws.iter_rows(values_only=True):
                     vals = [str(v) for v in row if v is not None]
                     if vals: parts.append(" | ".join(vals))
+                for picture in getattr(ws, "_images", []):
+                    if len(images) >= 30: break
+                    try: images.append(base64.b64encode(picture._data()).decode())
+                    except Exception: notes.append(f"Could not extract one embedded image from worksheet {ws.title}.")
             return "\n".join(parts), images, notes
         finally: wb.close()
     if ext == ".pptx":
