@@ -181,15 +181,30 @@ pre{background:#101827;color:#e5edf8;padding:16px;border-radius:8px;overflow:aut
 .anchor{opacity:0;margin-left:9px;text-decoration:none;color:var(--blue)}h1:hover .anchor,h2:hover .anchor,h3:hover .anchor{opacity:1}
 mark{background:#ffed9c;padding:0 2px}.hidden-by-search{display:none!important}.notice{color:var(--muted);font-size:12px}
 body.dark{--ink:#e6edf7;--muted:#a8b6c8;--line:#34445a;--paper:#172438;--bg:#0e1726}body.dark h1,body.dark h2,body.dark h3{color:#e6edf7}body.dark aside,body.dark input,body.dark button{background:#172438;color:#e6edf7;border-color:#34445a}body.dark .mindmap,body.dark blockquote{background:#1c2d44}body.dark .tree summary{color:#b9d8f5}
-.toolbar button{white-space:nowrap}.toolbar button:focus-visible,.toolbar input:focus-visible,a:focus-visible{outline:3px solid #7db8ee;outline-offset:2px}.report{font-size:15px;transition:font-size .15s}.report h2{scroll-margin-top:90px}
+.toolbar button{white-space:nowrap}.chapter{border:1px solid var(--line);border-radius:10px;margin:18px 0;background:var(--paper);overflow:hidden}.chapter>summary{cursor:pointer;list-style:none;padding:0 18px;background:#f4f8fc}.chapter>summary::-webkit-details-marker{display:none}.chapter>summary h2{border:0;margin:0;padding:16px 0;font-size:21px}.chapter-body{padding:0 20px 18px}.chapter[open]>summary{border-bottom:1px solid var(--line)}body.dark .chapter>summary{background:#1c2d44}.toolbar button:focus-visible,.toolbar input:focus-visible,a:focus-visible{outline:3px solid #7db8ee;outline-offset:2px}.report{font-size:15px;transition:font-size .15s}.report h2{scroll-margin-top:90px}
 @media(max-width:850px){.layout{grid-template-columns:1fr}aside{position:static;max-height:230px}}
 @media print{header,aside,.toolbar,.notice{display:none!important}.layout{display:block;margin:0;padding:0}.report{border:0;box-shadow:none;padding:0}body{background:white}}
 </style></head><body><header><strong>""" + safe_title + """</strong><small>Offline team knowledge base • Source-separated chapters • Source fidelity required</small></header>
 <div class="layout"><aside><h2>On this page</h2>""" + nav_html + """</aside><main>
-<div class="toolbar"><input id="search" type="search" placeholder="Search procedures, roles, systems and steps…"><button id="expand">Expand all</button><button id="collapse">Collapse all</button><button id="fontDown" aria-label="Decrease text size">A−</button><button id="fontUp" aria-label="Increase text size">A+</button><button id="theme">Dark mode</button><button onclick="window.print()">Print / Save PDF</button></div>
+<div class="toolbar"><input id="search" type="search" placeholder="Search procedures, roles, systems and steps…"><button id="expand">Expand chapters</button><button id="collapse">Collapse chapters</button><button id="fontDown" aria-label="Decrease text size">A−</button><button id="fontUp" aria-label="Increase text size">A+</button><button id="theme">Dark mode</button><button onclick="window.print()">Print / Save PDF</button></div>
 <article class="report" id="report">""" + content + """</article><p class="notice">This knowledge page works offline. Search filters content; navigation jumps to chapters and sections.</p>
 </main></div><script>
 const search=document.getElementById('search'),report=document.getElementById('report');
+/* Turn each source chapter into a real collapsible section. */
+Array.from(report.querySelectorAll('h2[id]')).forEach(h=>{
+  if(h.closest('.mindmap')) return;
+  const details=document.createElement('details');details.className='chapter';details.open=true;
+  const summary=document.createElement('summary');summary.className='chapter-title';
+  const body=document.createElement('div');body.className='chapter-body';
+  h.parentNode.insertBefore(details,h);details.appendChild(summary);summary.appendChild(h);details.appendChild(body);
+  let node=details.nextSibling;
+  while(node && !(node.nodeType===1 && /^H2$/i.test(node.tagName))){
+    const next=node.nextSibling;body.appendChild(node);node=next;
+  }
+});
+document.querySelectorAll('aside a[href^="#"]').forEach(a=>a.addEventListener('click',()=>{
+  const target=document.querySelector(a.getAttribute('href'));if(target){const parent=target.closest('details.chapter');if(parent)parent.open=true;}
+}));
 const searchable=()=>Array.from(report.querySelectorAll('h1,h2,h3,p,li,summary,.tree-leaf'));
 search.addEventListener('input',()=>{const q=search.value.trim().toLowerCase();searchable().forEach(el=>{el.classList.toggle('hidden-by-search',!!q&&!el.textContent.toLowerCase().includes(q));});report.querySelectorAll('details').forEach(d=>{if(q&&d.textContent.toLowerCase().includes(q))d.open=true;});});
 document.getElementById('expand').onclick=()=>report.querySelectorAll('details').forEach(x=>x.open=true);
