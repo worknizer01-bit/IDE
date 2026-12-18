@@ -50,12 +50,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "CMake configure failed with exit code $LASTEXITCODE" }
           $cachePath = "runtime-src/build/CMakeCache.txt"
           if (-not (Test-Path $cachePath)) { throw "CMake did not create CMakeCache.txt." }
-          $cache = Get-Content $cachePath -Raw
-          if ($cache -notmatch '(?m)^LLAMA_OPENSSL:BOOL=OFF$') {
+          $cacheEntries = Get-Content $cachePath | ForEach-Object { $_.Trim() }
+          if ($cacheEntries -notcontains "LLAMA_OPENSSL:BOOL=OFF") {
             Select-String -Path $cachePath -Pattern "LLAMA_OPENSSL|OPENSSL"
             throw "LLAMA_OPENSSL is not explicitly OFF in CMakeCache.txt."
           }
-          if ($cache -match '(?m)^LLAMA_CURL:BOOL=ON$') { throw "LLAMA_CURL is ON." }
+          if ($cacheEntries -contains "LLAMA_CURL:BOOL=ON") { throw "LLAMA_CURL is ON." }
           Write-Host "Verified LLAMA_OPENSSL=OFF and LLAMA_CURL=OFF."
           cmake --build runtime-src/build --config Release --target llama-server -j 4
           # CMake can store the MSVC compiler as cl.exe or resolve it to an absolute path.
