@@ -229,16 +229,35 @@ jobs:
           # beside the executable. The smoke test then exercises the real Windows loader.
           Write-Host "Runtime DLL inventory:"
           Get-ChildItem (Join-Path $package "runtime") -Filter *.dll | Select-Object Name,Length
-          $args = @("--model", $model, "--mmproj", $mmproj, "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "8192", "--n-gpu-layers", "0", "--threads", "4", "--jinja", "--no-mmproj-offload", "--no-webui")
-          $proc = Start-Process -FilePath $server -ArgumentList $args -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          # Keep the smoke test focused on the packaged server and actual model.
+          # Start-Process can launch through a different Windows command-line quoting
+          # path; use ProcessStartInfo.ArgumentList so model paths are passed verbatim.
+          $psi = [System.Diagnostics.ProcessStartInfo]::new()
+          $psi.FileName = (Resolve-Path $server).Path
+          $psi.WorkingDirectory = (Resolve-Path $package).Path
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          foreach ($arg in @("--model", (Resolve-Path $model).Path, "--mmproj", (Resolve-Path $mmproj).Path, "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "2048", "--n-gpu-layers", "0", "--threads", "2", "--no-webui")) {
+            [void]$psi.ArgumentList.Add($arg)
+          }
+          $proc = [System.Diagnostics.Process]::new()
+          $proc.StartInfo = $psi
+          if (-not $proc.Start()) { throw "Failed to start packaged llama-server process." }
+          $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+          $stderrTask = $proc.StandardError.ReadToEndAsync()
           try {
             $ready = $false
             for ($i = 0; $i -lt 720; $i++) {
               if ($proc.HasExited) {
-            if (Test-Path $stdout) { Get-Content $stdout -Tail 100 }
-            if (Test-Path $stderr) { Get-Content $stderr -Tail 100 }
-            throw "llama-server exited with code $($proc.ExitCode) before becoming healthy."
-          }
+                $outText = $stdoutTask.GetAwaiter().GetResult()
+                $errText = $stderrTask.GetAwaiter().GetResult()
+                Write-Host "llama-server stdout:"
+                Write-Host $outText
+                Write-Host "llama-server stderr:"
+                Write-Host $errText
+                throw "llama-server exited with code $($proc.ExitCode) before becoming healthy."
+              }
               try {
                 $response = Invoke-WebRequest -Uri "http://127.0.0.1:18932/health" -TimeoutSec 2
                 if ($response.StatusCode -eq 200) { $ready = $true; break }
@@ -248,10 +267,13 @@ jobs:
             if (-not $ready) { throw "llama-server did not become healthy within 12 minutes." }
             Write-Host "Bundled model and vision projector loaded; local health endpoint is ready."
           } finally {
-            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            if (-not $proc.HasExited) { $proc.Kill($true); $proc.WaitForExit() }
+            if ($proc.HasExited) {
+              Write-Host "llama-server exit code: $($proc.ExitCode)"
+            }
+            if ($stdoutTask -and $stdoutTask.Status -eq "RanToCompletion") { Write-Host $stdoutTask.Result }
+            if ($stderrTask -and $stderrTask.Status -eq "RanToCompletion") { Write-Host $stderrTask.Result }
           }
-          if (Test-Path $stdout) { Get-Content $stdout -Tail 60 }
-          if (Test-Path $stderr) { Get-Content $stderr -Tail 60 }
 
       - name: Upload complete portable package
         uses: actions/upload-artifact@v4
