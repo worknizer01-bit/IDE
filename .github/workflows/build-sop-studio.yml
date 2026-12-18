@@ -64,18 +64,12 @@ jobs:
             }
           }
           Write-Host "Verified baseline CPU configuration: SSE4.2/BMI2/AVX variants disabled."
-          cmake --build runtime-src/build --config Release --target llama-server -j 4
-          # CMake can store the MSVC compiler as cl.exe or resolve it to an absolute path.
-          # Validate its own compiler-identification result rather than matching one cache spelling.
-          $ident = Get-ChildItem runtime-src/build/CMakeFiles -Recurse -Filter CMakeCXXCompiler.cmake |
-            Select-Object -First 1
-          if (-not $ident) { throw "CMake did not generate CXX compiler identification metadata." }
+          cmake --build runtime-src/build --config Release --target llama-server llama-cli -j 4
+          $ident = Get-ChildItem runtime-src/build/CMakeFiles -Recurse -Filter CMakeCXXCompiler.cmake | Select-Object -First 1
+          if (-not $ident) { throw "CMake compiler identification metadata is missing." }
           $identText = Get-Content $ident.FullName -Raw
-          Write-Host "Compiler identification file: $($ident.FullName)"
-          Select-String -Path $ident.FullName -Pattern "MSVC|Microsoft|COMPILER_ID"
-          if ($identText -notmatch 'CMAKE_CXX_COMPILER_ID "MSVC"' -and $identText -notmatch 'CMAKE_CXX_COMPILER_ID "MSVC"') {
-            throw "CMake compiler identification is not MSVC. See compiler metadata above."
-          }
+          if ($identText -notmatch 'CMAKE_CXX_COMPILER_ID "MSVC"') { throw "CMake did not identify MSVC as the C++ compiler." }
+          Write-Host "Verified compiler identity: MSVC."
           $server = Get-ChildItem runtime-src/build -Recurse -Filter llama-server.exe | Select-Object -First 1
           if (-not $server) { throw "llama-server.exe was not produced by the MSVC build." }
           New-Item -ItemType Directory -Force runtime | Out-Null
@@ -218,7 +212,37 @@ jobs:
           $env:PATH = "$(Resolve-Path dist/Folder-to-SOP-Studio/runtime);$env:SystemRoot\System32;$env:SystemRoot"
           Write-Host "Runtime dependency probe completed."
 
-      - name: Smoke-test bundled AI startup and model loading
+      - name: Smoke-test bundled GGUF with llama-cli (no HTTP server)
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $package = "dist/Folder-to-SOP-Studio"
+          $cli = Join-Path $package "runtime/llama-cli.exe"
+          $model = Join-Path $package "models/gemma-4-E2B-it-Q4_0.gguf"
+          $mmproj = Join-Path $package "models/mmproj-gemma-4-E2B-it-Q8_0.gguf"
+          if (-not (Test-Path $cli)) { throw "Packaged llama-cli.exe is missing." }
+          $env:PATH = "$(Resolve-Path (Join-Path $package 'runtime'));$env:SystemRoot\System32;$env:SystemRoot"
+          $psi = [System.Diagnostics.ProcessStartInfo]::new()
+          $psi.FileName = (Resolve-Path $cli).Path
+          $psi.WorkingDirectory = (Resolve-Path $package).Path
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          foreach ($arg in @("--model", (Resolve-Path $model).Path, "--mmproj", (Resolve-Path $mmproj).Path, "--n-gpu-layers", "0", "--threads", "2", "--ctx-size", "512", "--predict", "1", "--prompt", "Test")) { [void]$psi.ArgumentList.Add($arg) }
+          $proc = [System.Diagnostics.Process]::new()
+          $proc.StartInfo = $psi
+          if (-not $proc.Start()) { throw "Could not start llama-cli." }
+          $outTask = $proc.StandardOutput.ReadToEndAsync()
+          $errTask = $proc.StandardError.ReadToEndAsync()
+          if (-not $proc.WaitForExit(720000)) { $proc.Kill($true); throw "llama-cli did not complete within 12 minutes." }
+          $stdout = $outTask.GetAwaiter().GetResult()
+          $stderr = $errTask.GetAwaiter().GetResult()
+          Write-Host $stdout
+          Write-Host $stderr
+          if ($proc.ExitCode -ne 0) { throw "llama-cli model-load test failed with exit code $($proc.ExitCode)." }
+          Write-Host "Standalone llama-cli loaded Gemma 4 and completed a one-token CPU inference."
+
+      - name: Smoke-test bundled AI server startup and model loading
         shell: pwsh
         timeout-minutes: 12
         run: |
@@ -226,62 +250,33 @@ jobs:
           $server = Join-Path $package "runtime/llama-server.exe"
           $model = Join-Path $package "models/gemma-4-E2B-it-Q4_0.gguf"
           $mmproj = Join-Path $package "models/mmproj-gemma-4-E2B-it-Q8_0.gguf"
-          $stdout = Join-Path $env:RUNNER_TEMP "llama-smoke.stdout.log"
-          $stderr = Join-Path $env:RUNNER_TEMP "llama-smoke.stderr.log"
-          # Deliberately remove Visual Studio/Git/Python paths: the package must run
-          # with only its own DLLs and standard Windows system DLLs available.
           $env:PATH = "$(Resolve-Path (Join-Path $package 'runtime'));$env:SystemRoot\System32;$env:SystemRoot"
-          Write-Host "Isolated smoke-test PATH: $env:PATH"
-          # Check imports before running: where.exe /R enumerates candidate DLLs packaged
-          # beside the executable. The smoke test then exercises the real Windows loader.
-          Write-Host "Runtime DLL inventory:"
-          Get-ChildItem (Join-Path $package "runtime") -Filter *.dll | Select-Object Name,Length
-          # Keep the smoke test focused on the packaged server and actual model.
-          # Start-Process can launch through a different Windows command-line quoting
-          # path; use ProcessStartInfo.ArgumentList so model paths are passed verbatim.
           $psi = [System.Diagnostics.ProcessStartInfo]::new()
           $psi.FileName = (Resolve-Path $server).Path
           $psi.WorkingDirectory = (Resolve-Path $package).Path
           $psi.UseShellExecute = $false
           $psi.RedirectStandardOutput = $true
           $psi.RedirectStandardError = $true
-          foreach ($arg in @("--model", (Resolve-Path $model).Path, "--mmproj", (Resolve-Path $mmproj).Path, "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "2048", "--n-gpu-layers", "0", "--threads", "2", "--no-webui")) {
-            [void]$psi.ArgumentList.Add($arg)
-          }
+          foreach ($arg in @("--model", (Resolve-Path $model).Path, "--mmproj", (Resolve-Path $mmproj).Path, "--host", "127.0.0.1", "--port", "18932", "--ctx-size", "2048", "--n-gpu-layers", "0", "--threads", "2", "--no-webui")) { [void]$psi.ArgumentList.Add($arg) }
           $proc = [System.Diagnostics.Process]::new()
           $proc.StartInfo = $psi
-          if (-not $proc.Start()) { throw "Failed to start packaged llama-server process." }
+          if (-not $proc.Start()) { throw "Could not start llama-server." }
           $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
           $stderrTask = $proc.StandardError.ReadToEndAsync()
           try {
             $ready = $false
             for ($i = 0; $i -lt 720; $i++) {
               if ($proc.HasExited) {
-                $outText = $stdoutTask.GetAwaiter().GetResult()
-                $errText = $stderrTask.GetAwaiter().GetResult()
-                Write-Host "llama-server stdout:"
-                Write-Host $outText
-                Write-Host "llama-server stderr:"
-                Write-Host $errText
+                Write-Host $stdoutTask.GetAwaiter().GetResult()
+                Write-Host $stderrTask.GetAwaiter().GetResult()
                 throw "llama-server exited with code $($proc.ExitCode) before becoming healthy."
               }
-              try {
-                $response = Invoke-WebRequest -Uri "http://127.0.0.1:18932/health" -TimeoutSec 2
-                if ($response.StatusCode -eq 200) { $ready = $true; break }
-              } catch {}
+              try { $response = Invoke-WebRequest -Uri "http://127.0.0.1:18932/health" -TimeoutSec 2; if ($response.StatusCode -eq 200) { $ready = $true; break } } catch {}
               Start-Sleep -Seconds 1
             }
             if (-not $ready) { throw "llama-server did not become healthy within 12 minutes." }
-            Write-Host "Bundled model and vision projector loaded; local health endpoint is ready."
-          } finally {
-            if (-not $proc.HasExited) { $proc.Kill($true); $proc.WaitForExit() }
-            if ($proc.HasExited) {
-              Write-Host "llama-server exit code: $($proc.ExitCode)"
-            }
-            if ($stdoutTask -and $stdoutTask.Status -eq "RanToCompletion") { Write-Host $stdoutTask.Result }
-            if ($stderrTask -and $stderrTask.Status -eq "RanToCompletion") { Write-Host $stderrTask.Result }
-          }
-
+            Write-Host "Gemma 4 model and vision projector loaded; local server is healthy."
+          } finally { if (-not $proc.HasExited) { $proc.Kill($true); $proc.WaitForExit() } }
       - name: Upload complete portable package
         uses: actions/upload-artifact@v4
         with:
