@@ -150,31 +150,42 @@ jobs:
         run: |
           python -m pip install pefile
           @'
+          import os
           import pefile
           from pathlib import Path
-          import os
           root = Path("runtime")
-          exe = root / "llama-server.exe"
-          pe = pefile.PE(str(exe))
-          imports = sorted({entry.dll.decode("ascii", "replace") for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])})
           system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
           system_dirs = [system_root / "System32", system_root]
-          missing = []
-          print("llama-server.exe imported DLLs:")
-          for name in imports:
-              packaged = list(root.glob(name))
-              windows = any((folder / name).is_file() for folder in system_dirs)
-              if packaged:
-                  state = "PACKAGED"
-              elif windows or name.lower().startswith("api-ms-win-"):
-                  state = "WINDOWS"
-              else:
-                  state = "MISSING"
-                  missing.append(name)
-              print(f"{state} {name}")
+          expected = {"llama-server.exe", "llama-cli.exe"}
+          missing_exes = expected - {p.name.lower() for p in root.glob("*.exe")}
+          if missing_exes:
+              raise SystemExit("Missing runtime executables: " + ", ".join(sorted(missing_exes)))
+          queue = [p for p in root.iterdir() if p.suffix.lower() in (".exe", ".dll")]
+          visited, missing = set(), set()
+          api_prefixes = ("api-ms-win-", "ext-ms-win-")
+          def is_system(name):
+              low = name.lower()
+              return low.startswith(api_prefixes) or any((folder / name).is_file() for folder in system_dirs)
+          while queue:
+              binary = queue.pop()
+              if str(binary.resolve()).lower() in visited:
+                  continue
+              visited.add(str(binary.resolve()).lower())
+              pe = pefile.PE(str(binary), fast_load=True)
+              pe.parse_data_directories(directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+              for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []):
+                  name = entry.dll.decode("ascii", "replace")
+                  staged = root / name
+                  if staged.is_file() and staged.suffix.lower() == ".dll":
+                      queue.append(staged)
+                  elif not is_system(name):
+                      missing.add((binary.name, name))
+              pe.close()
           if missing:
-              print("Missing non-system direct imports: " + ", ".join(missing))
+              for binary, name in sorted(missing):
+                  print(f"MISSING {name} imported by {binary}")
               raise SystemExit(2)
+          print(f"Recursive dependency audit passed for {len(visited)} files, including both EXEs.")
           '@ | python -
       - name: Build portable Windows folder
         run: >
@@ -194,6 +205,13 @@ jobs:
           New-Item -ItemType Directory -Force "$package/models", "$package/runtime" | Out-Null
           Copy-Item "models/*.gguf" "$package/models/"
           Copy-Item "runtime/*" "$package/runtime/"
+          foreach ($exe in @("llama-server.exe","llama-cli.exe")) {
+            $source = Join-Path "runtime" $exe
+            $target = Join-Path "$package/runtime" $exe
+            if (-not (Test-Path $source)) { throw "Missing runtime source $source" }
+            if (-not (Test-Path $target)) { Copy-Item $source $target -Force }
+            if (-not (Test-Path $target)) { throw "Failed to package $exe" }
+          }
           Get-ChildItem "$package" -Force | Select-Object Name, Length, Mode
           Get-ChildItem "$package/models" -Filter *.gguf | Select-Object Name, Length
 
@@ -204,7 +222,8 @@ jobs:
             "dist/Folder-to-SOP-Studio/Folder-to-SOP-Studio.exe",
             "dist/Folder-to-SOP-Studio/models/gemma-4-E2B-it-Q4_0.gguf",
             "dist/Folder-to-SOP-Studio/models/mmproj-gemma-4-E2B-it-Q8_0.gguf",
-            "dist/Folder-to-SOP-Studio/runtime/llama-server.exe"
+            "dist/Folder-to-SOP-Studio/runtime/llama-server.exe",
+            "dist/Folder-to-SOP-Studio/runtime/llama-cli.exe"
           )
           foreach ($file in $required) {
             if (-not (Test-Path $file)) { throw "Missing portable component: $file" }
