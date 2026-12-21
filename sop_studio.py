@@ -560,7 +560,7 @@ class Studio(tk.Tk):
                 inventory=[{"path":x.get("path","Unknown"),"status":"Queued for analysis"} for x in successful]
             groups={}
             for item in successful:
-                match=re.search(r"(?im)^\\s*(?:\\*\\*)?topic(?:\\*\\*)?\\s*:\\s*(.+?)\\s*$",item.get("analysis",""))
+                match=re.search(r"(?im)^\s*(?:\*\*)?topic(?:\*\*)?\s*:\s*(.+?)\s*$",item.get("analysis",""))
                 topic=(match.group(1).strip(" *#") if match else Path(item.get("path","Unclassified")).stem) or "Unclassified"
                 groups.setdefault(topic,[]).append(item)
             checkpoint=self.work_dir/"subject_summaries.json"
@@ -569,17 +569,17 @@ class Studio(tk.Tk):
             total=len(groups)
             for index,(topic,docs) in enumerate(sorted(groups.items(),key=lambda x:x[0].casefold()),1):
                 cached=summaries.get(topic,{})
-                source_hash=hashlib.sha256("\\n".join(x.get("sha256","") for x in docs).encode()).hexdigest()
+                source_hash=hashlib.sha256("\n".join(x.get("sha256","") for x in docs).encode()).hexdigest()
                 if cached.get("source_hash")==source_hash and (cached.get("summary") or cached.get("error")):
                     self.events.put(("log",f"FINALIZE SKIP saved subject: {topic}"))
                     continue
                 self.events.put(("status",f"Finalizing subject {index}/{total}: {topic}"))
-                source_text="\\n\\n".join(f"SOURCE: {x.get('path','Unknown')}\\n{x.get('analysis','')[:9000]}" for x in docs)
+                source_text="\n\n".join(f"SOURCE: {x.get('path','Unknown')}\n{x.get('analysis','')[:9000]}" for x in docs)
                 prompt=("Create a concise, structured SOP section for this subject using ONLY the supplied source analyses. "
                     "Preserve each distinct workflow and original step order. Do not merge incompatible processes. "
                     "State prerequisites, roles, steps, decisions/exceptions, outcomes and unresolved questions only when documented. "
                     "Mark missing details [Not documented] and ambiguity [Clarification required]. Cite source paths beside every procedure. "
-                    "Do not reproduce credentials or secrets. Output Markdown, not HTML.\\n\\n"+source_text)
+                    "Do not reproduce credentials or secrets. Output Markdown, not HTML.\n\n"+source_text)
                 try:
                     summary=call_model(prompt,timeout=240)
                     if not summary:
