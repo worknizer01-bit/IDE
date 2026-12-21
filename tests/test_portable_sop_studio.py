@@ -46,6 +46,16 @@ class PortableSOPStudioTests(unittest.TestCase):
         self.assertIn('page = pdf.load_page(i)', source)
         self.assertIn('page_count = pdf.page_count', source)
 
+    def test_sop_template_has_fixed_sections_and_structured_ai_contract(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        for field in ("purpose", "scope", "prerequisites", "roles", "systems",
+                      "procedure", "decisions", "outputs", "escalation", "records",
+                      "controls", "related", "gaps"):
+            self.assertIn(f'("{field}",', source)
+        self.assertIn("PRE-DESIGNED SOP TEMPLATE", source)
+        self.assertIn("parse_subject_sop(summary[\"summary\"])", source)
+        self.assertIn("'.editable'", source)
+
     def test_packaging_workflow_bundles_models_and_runtime(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("llama-server.exe", workflow)
