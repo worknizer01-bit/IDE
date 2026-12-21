@@ -45,7 +45,11 @@ jobs:
         run: |
           if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw "MSVC compiler cl.exe is not available after developer environment setup." }
           cl.exe 2>&1 | Select-Object -First 4
-          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git runtime-src
+          git clone https://github.com/ggml-org/llama.cpp.git runtime-src
+          # Pin the native runtime for reproducible builds; do not build moving master.
+          git -C runtime-src checkout b13564f
+          Write-Host "Pinned llama.cpp revision:"
+          git -C runtime-src rev-parse HEAD
           cmake -S runtime-src -B runtime-src/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_AVX512=OFF -DGGML_FMA=OFF -DGGML_SSE42=OFF -DGGML_BMI2=OFF -DGGML_AVX_VNNI=OFF -DGGML_AVX512_VBMI=OFF -DGGML_AVX512_VNNI=OFF -DGGML_AVX512_BF16=OFF -DGGML_AMX_TILE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL:BOOL=OFF -DCMAKE_DISABLE_FIND_PACKAGE_CURL=TRUE -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_VULKAN=OFF -DGGML_CUDA=OFF -DGGML_SYCL=OFF -DGGML_RPC=OFF -DGGML_METAL=OFF -DGGML_OPENCL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
           if ($LASTEXITCODE -ne 0) { throw "CMake configure failed with exit code $LASTEXITCODE" }
           $cachePath = "runtime-src/build/CMakeCache.txt"
@@ -252,6 +256,12 @@ jobs:
           $psi.RedirectStandardOutput = $true
           $psi.RedirectStandardError = $true
           foreach ($arg in @("--model", (Resolve-Path $model).Path, "--mmproj", (Resolve-Path $mmproj).Path, "--n-gpu-layers", "0", "--threads", "2", "--ctx-size", "512", "--predict", "1", "--prompt", "Test")) { [void]$psi.ArgumentList.Add($arg) }
+          # Capture Windows fast-fail details for native crashes.
+          $dumpDir = Join-Path $env:RUNNER_TEMP "llama-crash-dumps"
+          New-Item -ItemType Directory -Force $dumpDir | Out-Null
+          $env:WER_LOCALDUMP = "1"
+          $env:WER_LOCALDUMP_DIR = $dumpDir
+          $env:WER_LOCALDUMP_TYPE = "2"
           $proc = [System.Diagnostics.Process]::new()
           $proc.StartInfo = $psi
           if (-not $proc.Start()) { throw "Could not start llama-cli." }
@@ -262,7 +272,12 @@ jobs:
           $stderr = $errTask.GetAwaiter().GetResult()
           Write-Host $stdout
           Write-Host $stderr
-          if ($proc.ExitCode -ne 0) { throw "llama-cli model-load test failed with exit code $($proc.ExitCode)." }
+          if ($proc.ExitCode -ne 0) {
+            Write-Host "llama-cli model-load test failed with exit code $($proc.ExitCode)."
+            Write-Host "Crash dump directory: $dumpDir"
+            Get-ChildItem $dumpDir -ErrorAction SilentlyContinue | Select-Object FullName,Length
+            throw "llama-cli model-load test failed with exit code $($proc.ExitCode)."
+          }
           Write-Host "Standalone llama-cli loaded Gemma 4 and completed a one-token CPU inference."
 
       - name: Smoke-test bundled AI server startup and model loading
