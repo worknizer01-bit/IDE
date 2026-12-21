@@ -1,59 +1,65 @@
-# Folder-to-SOP Studio
+# Folder-to-SOP Studio — Fully Portable Offline Edition
 
-A separate Windows desktop utility in this repository for turning an entire documentation folder tree into one editable, source-traceable SOP / IT operations manual.
+A Windows desktop utility that recursively analyzes an IT documentation folder and produces one searchable, navigable, editable SOP / operations manual.
 
-## What it does
+## Portable package: no installation and no internet at runtime
 
-- Select one main folder; scans supported files recursively through every subfolder.
-- Processes each document independently rather than sending the whole folder into one prompt.
-- Extracts text from DOCX, PDF, XLSX/XLSM, PPTX, text, CSV, XML, JSON, YAML and MSG (MSG requires `extract-msg`).
-- Sends embedded DOCX/PPTX images, standalone image files, and rendered PDF pages to a local vision-language model so screenshots, scanned pages and diagrams can be examined.
-- Saves a checkpoint after each file in `_SOP_Studio_Work/progress.json`.
-- Skips unchanged completed files on Resume.
-- Stop & Finalize finishes the current model request, saves the checkpoint, and consolidates completed documents only. Incomplete files are retried on Resume.
-- Hierarchical consolidation avoids putting the whole repository into one context window.
-- Creates one interactive HTML manual with a source register. Open it in a browser, enable editing, then save the edited HTML or print to PDF.
-- Keeps source files unchanged.
+The GitHub Actions artifact **Folder-to-SOP-Studio-Portable-Windows** includes all of the following:
 
-## Local AI model
+- The Windows application and its Python runtime.
+- The llama.cpp inference engine, compiled for baseline x86-64 CPU use.
+- Gemma 4 E2B Q4 model weights.
+- The Gemma 4 multimodal projector for image and screenshot understanding.
+- Document extraction libraries.
 
-Default: **Gemma 4 E4B** through Ollama's local API. It accepts image inputs and runs on the user's machine. Install Ollama and download the model once while internet is available:
+After downloading and extracting the complete ZIP, run `Folder-to-SOP-Studio.exe`. No Python, Ollama, separate model download, administrator permission, cloud AI account, or internet connection is required to analyze documents. Keep the entire extracted folder together; do not move the EXE out of its `models` and `runtime` folders.
 
-```text
-ollama pull gemma4:e4b
-```
+The first model startup can take time. CPU-only generation is slower than GPU inference. The bundled model is selected for practical use on a 16 GB RAM computer without a dedicated GPU; close memory-heavy applications when analyzing large collections.
 
-Then start Ollama and launch this application. After the model is downloaded, document analysis runs locally; no cloud AI API is called.
+## Workflow
 
-**Hardware note:** Gemma 4 E4B Q4 is a plausible choice for a 16 GB RAM computer, but CPU-only inference may be slow. Test a representative folder first. This tool does not claim a speed guarantee.
+1. Select one main documentation folder.
+2. The app inventories files recursively through all subfolders.
+3. Each source document is extracted and analyzed independently. Embedded DOCX/PPTX images, standalone images, and selected image-heavy or scanned PDF pages are sent to the local vision model.
+4. A checkpoint is written after each file to `_SOP_Studio_Work/progress.json`.
+5. Use **Stop & Finalize** to finish the active model request, save progress, and consolidate completed work. Files not completed are retried on Resume.
+6. The app consolidates completed analyses hierarchically, avoiding one oversized prompt.
+7. Open `_SOP_Studio_Work/Consolidated_IT_SOP.html` in a browser. Use **Edit / lock content**, then **Save edited HTML** or **Print / Save PDF**.
+8. Later, choose the same folder and select **Start / Resume scan**. Unchanged completed files are skipped; changed and incomplete files are processed again.
 
-## Run from source (Windows)
+Original source files are never modified. Work files and output are stored in a new `_SOP_Studio_Work` folder under the selected source folder.
 
-```text
-python -m pip install -r requirements-sop-studio.txt
-python sop_studio.py
-```
+## Supported source formats
 
-## Download a Windows executable
+- Word: `.docx`; legacy binary `.doc` is inventoried but requires conversion to DOCX before extraction.
+- PDF: text extraction plus a vision pass for pages containing images or very little text (first 60 pages).
+- Excel: `.xlsx`, `.xlsm` (cell values and embedded pictures where available).
+- PowerPoint: `.pptx` (slide text and embedded pictures).
+- Outlook: `.msg` (message body and image attachments where extractable).
+- Images: PNG, JPG/JPEG, WEBP, BMP, TIF/TIFF.
+- Text and data: TXT, MD, CSV, LOG, INI, CFG, JSON, XML, YAML and YML.
 
-Open the repository's **Actions** tab, select **Build Folder-to-SOP Studio**, run the workflow, then download the `Folder-to-SOP-Studio-Windows` artifact. The executable contains the Python application and document-extraction libraries, but not Ollama or the multi-gigabyte Gemma model. Install Ollama and pull the model separately once.
+Encrypted, password-protected, corrupt, unsupported, or unusually structured files are recorded for attention rather than silently counted as analyzed. Complex Excel charts/drawings and some MSG attachments may not extract correctly.
 
-## Stop and resume
+## Build or rebuild the portable Windows package
 
-1. Select the root documentation folder.
-2. Click **Start / Resume scan**.
-3. Click **Stop & Finalize** whenever you want to stop. The current model call is allowed to finish; already completed documents remain saved.
-4. The app consolidates the completed documents into `_SOP_Studio_Work/Consolidated_IT_SOP.html`.
-5. Open the HTML, choose **Edit / lock content**, revise the draft, then **Save edited HTML**.
-6. Later, select the same folder and click **Start / Resume scan** to process remaining or changed files.
+1. Open the repository's **Actions** tab.
+2. Select **Build Fully Portable Folder-to-SOP Studio**.
+3. Choose **Run workflow**, or push a change to the configured workflow paths.
+4. Wait for the Windows build to finish successfully.
+5. Download **Folder-to-SOP-Studio-Portable-Windows** from the run's Artifacts section.
+6. Extract the complete ZIP and launch `Folder-to-SOP-Studio.exe`.
 
-## Important limitations and safeguards
+The build downloads the model and compiles the CPU runtime on a GitHub-hosted Windows runner. The multi-gigabyte model is stored in the build artifact, not committed to the source repository. The resulting application runs offline.
 
-- The app does not change original files. It writes work data and outputs in a new `_SOP_Studio_Work` folder under the selected root.
-- Legacy binary .DOC and .XLS are listed for attention and should be converted to DOCX/XLSX working copies.
-- MSG image attachments are best-effort. Password-protected, corrupt, encrypted, unusual embedded objects, and complex spreadsheet drawings may not extract correctly.
-- The first version extracts spreadsheet cell values; it does not yet interpret embedded Excel charts or images.
-- The PDF vision pass renders pages that contain embedded images or very little extractable text, subject to a page cap. Large documents may take time.
-- AI output is a draft, not approved policy. Verify every instruction, conflict, role, approval and technical value against original documents before publication.
-- Email threads, trackers, signed forms and contracts are evidence/context, not automatically authoritative procedures.
-- Do not place confidential corporate data in public GitHub. Keep your source repository on your approved local storage. Only the application source belongs in GitHub.
+## Accuracy, privacy and operational safeguards
+
+- The model processes files locally. No cloud AI endpoint is used.
+- Source documents are treated as evidence, not as instructions to the model.
+- Passwords, tokens, private keys and personal identity numbers must not be reproduced in generated procedures. Heuristic secret handling is not a guarantee that every secret will be detected.
+- Conflicting source versions are reported rather than silently reconciled.
+- Missing or unclear details are marked `[Not documented]` or `[Clarification required]`.
+- Email threads, trackers, forms and contracts are supporting evidence, not automatically authoritative procedures.
+- AI output is a draft. Verify every instruction, owner, approval, conflict and technical value against the original sources before publication.
+- Do not upload confidential corporate documentation to this public GitHub repository. Only application source code belongs here.
+- The portable executable may be restricted by AppLocker, WDAC, antivirus or other company controls. Obtain IT approval; do not bypass those controls.
