@@ -362,6 +362,8 @@ def make_sop_website(items, inventory, title, subject_summaries=None):
     groups = {}
     subject_summaries = subject_summaries or {}
     for item in items:
+        if not item.get("analysis") or not item.get("complete", False) or item.get("error"):
+            continue
         analysis = item.get("analysis", "")
         match = re.search(r"(?im)^\s*(?:\*\*)?topic(?:\*\*)?\s*:\s*(.+?)\s*$", analysis)
         topic = (match.group(1).strip(" *#") if match else Path(item.get("path", "Unclassified")).stem) or "Unclassified"
@@ -385,10 +387,19 @@ def make_sop_website(items, inventory, title, subject_summaries=None):
                     f'<pre contenteditable="false">{html.escape(doc.get("analysis", ""))}</pre></article>')
         panels.append(f'<section class="panel" id="{tab_id}">{"".join(articles)}</section>')
 
-    failed = [x for x in items if not x.get("analysis") or not x.get("complete", True) or x.get("error")]
-    not_analyzed = [x for x in inventory if str(x.get("status", "")).startswith(("Not analyzed", "Extraction failed", "Analysis failed"))]
-    attention = [f'<li>{html.escape(x.get("path","Unknown"))}: {html.escape(x.get("error") or "Analysis missing or incomplete")}</li>' for x in failed]
-    attention += [f'<li>{html.escape(x.get("path","Unknown"))}: {html.escape(x.get("status","Not analyzed"))}</li>' for x in not_analyzed]
+    item_by_path = {x.get("path"): x for x in items}
+    attention = []
+    attention_paths = set()
+    for record in items:
+        if not record.get("analysis") or not record.get("complete", False) or record.get("error"):
+            path = record.get("path", "Unknown")
+            attention.append(f'<li>{html.escape(path)}: {html.escape(record.get("error") or "Analysis missing or incomplete")}</li>')
+            attention_paths.add(path)
+    for entry in inventory:
+        path = entry.get("path", "Unknown")
+        record = item_by_path.get(path, {})
+        if path not in attention_paths and not (record.get("analysis") and record.get("complete", False) and not record.get("error")):
+            attention.append(f'<li>{html.escape(path)}: {html.escape(entry.get("status", "Not analyzed"))}</li>')
     if not attention: attention = ["<li>No files flagged for attention.</li>"]
     item_by_path = {x.get("path"): x for x in items}
     sources = []
