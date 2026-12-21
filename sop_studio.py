@@ -177,6 +177,7 @@ def extract_doc(path: Path):
         import fitz
         text_parts = []
         with fitz.open(path) as pdf:
+            page_count = len(pdf)
             for i, page in enumerate(pdf):
                 txt = page.get_text("text").strip()
                 if txt: text_parts.append(f"[PDF page {i+1}]\n{txt}")
@@ -184,7 +185,7 @@ def extract_doc(path: Path):
                 if i < 60 and (page.get_images(full=True) or len(txt) < 100):
                     pix = page.get_pixmap(matrix=fitz.Matrix(1.0, 1.0), alpha=False)
                     images.append(base64.b64encode(pix.tobytes("png")).decode())
-        if len(pdf) > 60: notes.append("PDF exceeds 60 pages; only image-heavy/sparse-text pages in the first 60 were rendered for vision.")
+        if page_count > 60: notes.append("PDF exceeds 60 pages; only image-heavy/sparse-text pages in the first 60 were rendered for vision.")
         return "\n\n".join(text_parts), images, notes
     if ext == ".docx":
         from docx import Document
@@ -347,6 +348,67 @@ document.addEventListener('DOMContentLoaded',()=>{{let nav=document.querySelecto
 function downloadHtml(){{let d='<!doctype html>'+document.documentElement.outerHTML;let b=new Blob([d],{{type:'text/html;charset=utf-8'}});let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='Consolidated_IT_SOP.html';a.click();URL.revokeObjectURL(a.href);}}
 </script></body></html>"""
 
+
+def make_sop_website(items, inventory, title):
+    """Create an editable, offline HTML SOP with one tab per detected subject."""
+    groups = {}
+    for item in items:
+        analysis = item.get("analysis", "")
+        match = re.search(r"(?im)^\s*(?:\*\*)?topic(?:\*\*)?\s*:\s*(.+?)\s*$", analysis)
+        topic = (match.group(1).strip(" *#") if match else Path(item.get("path", "Unclassified")).stem) or "Unclassified"
+        groups.setdefault(topic, []).append(item)
+
+    tabs, panels = [], []
+    for idx, (topic, docs) in enumerate(sorted(groups.items(), key=lambda x: x[0].casefold())):
+        tab_id = f"subject-{idx}"
+        tabs.append(f'<button class="tab" data-target="{tab_id}">{html.escape(topic)} <small>({len(docs)})</small></button>')
+        articles = []
+        for doc in docs:
+            source = doc.get("path", "Unknown source")
+            articles.append(f'<article><h2>{html.escape(source)}</h2>'
+                f'<p class="source">Source: {html.escape(source)} · {html.escape(doc.get("analyzed_at", "date unavailable"))}</p>'
+                f'<pre contenteditable="false">{html.escape(doc.get("analysis", ""))}</pre></article>')
+        panels.append(f'<section class="panel" id="{tab_id}">{"".join(articles)}</section>')
+
+    failed = [x for x in items if not x.get("analysis") or not x.get("complete", True) or x.get("error")]
+    not_analyzed = [x for x in inventory if str(x.get("status", "")).startswith("Not analyzed")]
+    attention = [f'<li>{html.escape(x.get("path","Unknown"))}: {html.escape(x.get("error") or "Analysis missing or incomplete")}</li>' for x in failed]
+    attention += [f'<li>{html.escape(x.get("path","Unknown"))}: {html.escape(x.get("status","Not analyzed"))}</li>' for x in not_analyzed]
+    if not attention: attention = ["<li>No files flagged for attention.</li>"]
+    sources = [f'<li>{html.escape(x.get("path","Unknown"))} — {"Analyzed" if x.get("analysis") and x.get("complete",True) else "Needs review"}</li>' for x in items]
+    if not tabs:
+        tabs = ['<button class="tab" data-target="subject-empty">Overview</button>']
+        panels = ['<section class="panel" id="subject-empty"><p>No completed analyses found.</p></section>']
+    tabs_html = "".join(tabs) + '<button class="tab" data-target="attention">Needs attention</button><button class="tab" data-target="sources">Source register</button>'
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(title)}</title><style>
+*{{box-sizing:border-box}}body{{margin:0;background:#f3f5f8;color:#202b3c;font:15px/1.6 Segoe UI,Arial,sans-serif}}
+header{{background:#17243a;color:white;padding:18px 24px}}header h1{{margin:0;font-size:22px}}header p{{margin:4px 0;color:#d0d5dd}}
+.toolbar{{padding:14px 20px;background:white;display:flex;gap:8px;flex-wrap:wrap}}button{{padding:9px 13px;border:1px solid #b8c4d4;background:white;border-radius:7px;cursor:pointer}}
+main{{max-width:1450px;margin:18px auto;padding:0 18px}}input{{width:100%;padding:11px;border:1px solid #ccd3dd;border-radius:8px;margin-bottom:12px}}
+.tabs{{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #ccd3dd;padding-bottom:10px}}.tab.active{{background:#eaf2ff;border-color:#84adff;color:#1849a9}}
+.panel{{display:none;background:white;border:1px solid #d0d5dd;border-radius:10px;margin-top:14px;padding:20px}}.panel.active{{display:block}}
+article{{border-bottom:1px solid #eaecf0;padding:8px 0 22px;margin-bottom:20px}}article:last-child{{border:0}}h2{{font-size:19px;margin:0}}.source{{font-size:12px;color:#667085}}
+pre{{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 Segoe UI,Arial,sans-serif;padding:14px;background:#fafbfc;border-radius:7px}}
+body.editing pre{{background:#fffdf0;outline:1px dashed #d6a33a}}.notice{{padding:12px;background:#fffaeb;border:1px solid #fedf89;border-radius:8px;margin:12px 0}}
+@media print{{header,.toolbar,input,.tabs{{display:none}}.panel{{display:block!important;page-break-after:always;border:0}}}}
+</style></head><body><header><h1>{html.escape(title)}</h1><p>Generated locally from saved analyses · Draft for review</p></header>
+<div class="toolbar"><button id="edit">Enable editing</button><button id="save">Save edited HTML</button><button onclick="window.print()">Print / Save PDF</button></div>
+<main><div class="notice">Each subject has its own tab. Enable editing to amend procedure text, then save a separate HTML copy. The JSON checkpoint remains unchanged.</div>
+<input id="search" type="search" placeholder="Search all procedures and steps…"><div class="tabs">{tabs_html}</div>
+{"".join(panels)}
+<section class="panel" id="attention"><h2>Files requiring attention</h2><ul>{"".join(attention)}</ul></section>
+<section class="panel" id="sources"><h2>Source register</h2><ul>{"".join(sources)}</ul></section></main>
+<script>
+const tabs=[...document.querySelectorAll('.tab')],panels=[...document.querySelectorAll('.panel')];
+function activate(id){{tabs.forEach(t=>t.classList.toggle('active',t.dataset.target===id));panels.forEach(p=>p.classList.toggle('active',p.id===id));}}
+tabs.forEach(t=>t.onclick=()=>activate(t.dataset.target));if(tabs.length)activate(tabs[0].dataset.target);
+document.getElementById('edit').onclick=()=>{{const on=!document.body.classList.contains('editing');document.body.classList.toggle('editing',on);document.querySelectorAll('pre').forEach(p=>p.contentEditable=on?'true':'false');document.getElementById('edit').textContent=on?'Lock editing':'Enable editing';}};
+document.getElementById('save').onclick=()=>{{const blob=new Blob(['<!doctype html>\\n'+document.documentElement.outerHTML],{{type:'text/html;charset=utf-8'}});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Consolidated_IT_SOP.html';a.click();URL.revokeObjectURL(url);}};
+document.getElementById('search').oninput=e=>{{const q=e.target.value.toLowerCase();document.querySelectorAll('article').forEach(a=>a.hidden=!!q&&!a.innerText.toLowerCase().includes(q));}};
+</script></body></html>"""
+
+
 class Studio(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -464,34 +526,14 @@ class Studio(tk.Tk):
             data=json.loads(manifest_path.read_text(encoding="utf-8"))
             items=list(data.get("items",{}).values())
             successful=[x for x in items if x.get("analysis") and x.get("complete", True)]
-            if not successful: raise RuntimeError("No completed analyses are available yet.")
-            # Hierarchical consolidation prevents the old 8k-context overflow.
-            batches=[]
-            for start in range(0,len(successful),8):
-                group=successful[start:start+8]
-                text="\n\n".join(f"SOURCE: {x['path']}\n{x['analysis'][:6500]}" for x in group)
-                prompt=("Create a structured intermediate topic synthesis from these independently analyzed sources. "
-                        "Group related procedures, but preserve distinct workflows and source references. "
-                        "List conflicts without resolving them. Exclude personal/secret data. Do not invent.\n\n"+text)
-                batches.append(call_model(prompt))
-            while len(batches)>1:
-                next_batches=[]
-                for start in range(0,len(batches),8):
-                    next_batches.append(call_model("Merge these topic syntheses into a coherent index. Keep every distinct process, "
-                        "conflict, gap and source citation. Do not write final SOP yet; do not invent.\n\n"+"\n\n".join(batches[start:start+8])))
-                batches=next_batches
-            final=call_model("""Build ONE consolidated, interactive-file-ready IT operations SOP / knowledge manual from the source synthesis below.
-Use a navigable hierarchy: overview and how to use; document scope and source coverage; sections by service/system/process; each documented procedure as its own subsection; prerequisites; roles only when documented; numbered steps in original sequence; decision/exception branches; expected result only if documented; troubleshooting only if documented; unresolved questions and conflicting versions; source register.
-Do not collapse separate processes into one. Historical email cases and forms are evidence, not automatically policy. Distinguish confirmed steps from [Not documented] and [Clarification required]. Cite source paths beside every procedure. Preserve Arabic and English. No invented approvals, owners, credentials, or policies. Output detailed Markdown with headings and concise lists.
-\n\nSOURCE SYNTHESIS:\n"""+batches[0], timeout=900)
-            sources=[x["path"] for x in successful]
-            unsupported=[x for x in data.get("inventory",[]) if x.get("status","").startswith("Not analyzed")]
-            sources.extend(f"[NOT ANALYZED — {x['extension']}] {x['path']} ({x['bytes']} bytes)" for x in unsupported)
+            if not successful:
+                raise RuntimeError("No completed analyses are available yet.")
             out=self.work_dir/"Consolidated_IT_SOP.html"
-            out.write_text(make_html("IT Operations — Consolidated SOP & Knowledge Manual",final,sources),encoding="utf-8")
-            (self.work_dir/"final_sop.md").write_text(final,encoding="utf-8")
+            out.write_text(make_sop_website(items,data.get("inventory",[]),
+                "IT Operations — Consolidated SOP & Knowledge Manual"),encoding="utf-8")
             self.events.put(("done",str(out),len(successful),len(items)))
-        except Exception as exc:self.events.put(("final_error",str(exc)))
+        except Exception as exc:
+            self.events.put(("final_error",str(exc)))
     def finalize_saved(self):
         if not self.work_dir or not self._manifest().exists():
             messagebox.showinfo(APP,"No saved progress file was found.");return
