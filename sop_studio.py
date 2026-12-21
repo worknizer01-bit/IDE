@@ -357,6 +357,30 @@ function downloadHtml(){{let d='<!doctype html>'+document.documentElement.outerH
 </script></body></html>"""
 
 
+SOP_SECTION_SCHEMA = [
+    ("purpose", "Purpose"), ("scope", "Scope"), ("prerequisites", "Prerequisites"),
+    ("roles", "Roles & responsibilities"), ("systems", "Systems, tools & access"),
+    ("procedure", "Procedure / numbered steps"), ("decisions", "Decisions, branches & exceptions"),
+    ("outputs", "Expected result / outputs"), ("escalation", "Escalation & support"),
+    ("records", "Records, forms & evidence"), ("controls", "Security, controls & cautions"),
+    ("related", "Related procedures & references"), ("gaps", "Open questions / not documented"),
+]
+
+def parse_subject_sop(raw):
+    text = str(raw or "").strip()
+    text = re.sub(r"^\`\`\`(?:json)?\\s*|\\s*\`\`\`$", "", text, flags=re.I)
+    try:
+        data = json.loads(text)
+        if isinstance(data, dict):
+            return {key: str(data.get(key, "[Not documented]") or "[Not documented]")
+                    for key, _label in SOP_SECTION_SCHEMA}
+    except (json.JSONDecodeError, TypeError):
+        pass
+    return {"procedure": text or "[Not documented]",
+            "gaps": "[Review required: AI response did not match the structured SOP format.]",
+            **{key: "[Not documented]" for key, _label in SOP_SECTION_SCHEMA
+               if key not in {"procedure", "gaps"}}}
+
 def make_sop_website(items, inventory, title, subject_summaries=None):
     """Create an editable, offline HTML SOP with one tab per detected subject."""
     groups = {}
@@ -376,7 +400,11 @@ def make_sop_website(items, inventory, title, subject_summaries=None):
         articles = []
         summary = subject_summaries.get(topic, {})
         if summary.get("summary"):
-            articles.append(f'<div class="notice"><b>Subject synthesis (AI draft)</b><p>{html.escape(summary["summary"])}</p></div>')
+            structured = parse_subject_sop(summary["summary"])
+            articles.append('<div class="notice"><b>Pre-designed SOP template · AI-populated draft</b><p>Fixed sections are populated only from analyzed source material. Verify before operational use.</p></div>')
+            for field, label in SOP_SECTION_SCHEMA:
+                value = structured.get(field, "[Not documented]")
+                articles.append(f'<section class="sop-field"><h3>{html.escape(label)}</h3><div class="field-content editable" contenteditable="false">{html.escape(value)}</div></section>')
         elif summary.get("error"):
             articles.append(f'<div class="notice"><b>Subject synthesis unavailable</b><p>{html.escape(summary["error"])}</p> Source analyses are shown below.</div>')
         for doc in docs:
@@ -424,9 +452,10 @@ header{{background:#17243a;color:white;padding:18px 24px}}header h1{{margin:0;fo
 main{{max-width:1450px;margin:18px auto;padding:0 18px}}input{{width:100%;padding:11px;border:1px solid #ccd3dd;border-radius:8px;margin-bottom:12px}}
 .tabs{{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #ccd3dd;padding-bottom:10px}}.tab.active{{background:#eaf2ff;border-color:#84adff;color:#1849a9}}
 .panel{{display:none;background:white;border:1px solid #d0d5dd;border-radius:10px;margin-top:14px;padding:20px}}.panel.active{{display:block}}
-article{{border-bottom:1px solid #eaecf0;padding:8px 0 22px;margin-bottom:20px}}article:last-child{{border:0}}h2{{font-size:19px;margin:0}}.source{{font-size:12px;color:#667085}}
+article{{border-bottom:1px solid #eaecf0;padding:8px 0 22px;margin-bottom:20px}}article:last-child{{border:0}}h2{{font-size:19px;margin:0}}h3{{font-size:15px;margin:0 0 8px;color:#344054}}.source{{font-size:12px;color:#667085}}
 pre{{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 Segoe UI,Arial,sans-serif;padding:14px;background:#fafbfc;border-radius:7px}}
-body.editing pre{{background:#fffdf0;outline:1px dashed #d6a33a}}.notice{{padding:12px;background:#fffaeb;border:1px solid #fedf89;border-radius:8px;margin:12px 0}}
+.sop-field{{background:#fff;border:1px solid #d0d5dd;border-radius:9px;padding:15px;margin:10px 0}}.field-content{{white-space:pre-wrap;overflow-wrap:anywhere;min-height:34px}}body.editing .editable,body.editing pre{{background:#fffdf0;outline:1px dashed #d6a33a;padding:10px;border-radius:6px}}
+.notice{{padding:12px;background:#fffaeb;border:1px solid #fedf89;border-radius:8px;margin:12px 0}}
 @media print{{header,.toolbar,input,.tabs{{display:none}}.panel{{display:block!important;page-break-after:always;border:0}}}}
 </style></head><body><header><h1>{html.escape(title)}</h1><p>Generated locally from saved analyses · Draft for review</p></header>
 <div class="toolbar"><button id="edit">Enable editing</button><button id="save">Save edited HTML</button><button onclick="window.print()">Print / Save PDF</button></div>
@@ -439,7 +468,7 @@ body.editing pre{{background:#fffdf0;outline:1px dashed #d6a33a}}.notice{{paddin
 const tabs=[...document.querySelectorAll('.tab')],panels=[...document.querySelectorAll('.panel')];
 function activate(id){{tabs.forEach(t=>t.classList.toggle('active',t.dataset.target===id));panels.forEach(p=>p.classList.toggle('active',p.id===id));}}
 tabs.forEach(t=>t.onclick=()=>activate(t.dataset.target));if(tabs.length)activate(tabs[0].dataset.target);
-document.getElementById('edit').onclick=()=>{{const on=!document.body.classList.contains('editing');document.body.classList.toggle('editing',on);document.querySelectorAll('pre').forEach(p=>p.contentEditable=on?'true':'false');document.getElementById('edit').textContent=on?'Lock editing':'Enable editing';}};
+document.getElementById('edit').onclick=()=>{{const on=!document.body.classList.contains('editing');document.body.classList.toggle('editing',on);document.querySelectorAll('pre,.editable').forEach(p=>p.contentEditable=on?'true':'false');document.getElementById('edit').textContent=on?'Lock editing':'Enable editing';}};
 document.getElementById('save').onclick=()=>{{const blob=new Blob(['<!doctype html>\\n'+document.documentElement.outerHTML],{{type:'text/html;charset=utf-8'}});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Consolidated_IT_SOP.html';a.click();URL.revokeObjectURL(url);}};
 document.getElementById('search').oninput=e=>{{const q=e.target.value.toLowerCase();document.querySelectorAll('article').forEach(a=>a.hidden=!!q&&!a.innerText.toLowerCase().includes(q));}};
 </script></body></html>"""
@@ -586,11 +615,14 @@ class Studio(tk.Tk):
                     continue
                 self.events.put(("status",f"Finalizing subject {index}/{total}: {topic}"))
                 source_text="\n\n".join(f"SOURCE: {x.get('path','Unknown')}\n{x.get('analysis','')[:9000]}" for x in docs)
-                prompt=("Create a concise, structured SOP section for this subject using ONLY the supplied source analyses. "
-                    "Preserve each distinct workflow and original step order. Do not merge incompatible processes. "
-                    "State prerequisites, roles, steps, decisions/exceptions, outcomes and unresolved questions only when documented. "
-                    "Mark missing details [Not documented] and ambiguity [Clarification required]. Cite source paths beside every procedure. "
-                    "Do not reproduce credentials or secrets. Output Markdown, not HTML.\n\n"+source_text)
+                prompt=("Populate a PRE-DESIGNED SOP TEMPLATE for this subject using ONLY the supplied source analyses. "
+                    "Return ONLY one valid JSON object with exactly these string keys: purpose, scope, prerequisites, roles, systems, "
+                    "procedure, decisions, outputs, escalation, records, controls, related, gaps. "
+                    "Use concise plain text; put numbered steps in procedure and preserve source sequence. "
+                    "Do not invent missing content: write [Not documented]. Mark ambiguity [Clarification required]. "
+                    "Keep distinct workflows separate; never merge conflicting instructions. Cite source file paths in relevant values. "
+                    "Classify forms, trackers and evidence under records, not as procedures unless actual steps are documented. "
+                    "Do not reproduce credentials or secrets. No Markdown fences, extra keys or commentary.\\n\\n"+source_text)
                 try:
                     summary=call_model(prompt,timeout=240)
                     if not summary:
