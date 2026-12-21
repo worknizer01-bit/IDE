@@ -54,7 +54,7 @@ class PortableSOPStudioTests(unittest.TestCase):
             self.assertIn(f'("{field}",', source)
         self.assertIn("PRE-DESIGNED SOP TEMPLATE", source)
         self.assertIn("parse_subject_sop(summary[\"summary\"])", source)
-        self.assertIn("'.editable'", source)
+        self.assertIn("pre,.editable", source)
 
     def test_packaging_workflow_bundles_models_and_runtime(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
