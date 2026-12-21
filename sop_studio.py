@@ -176,16 +176,24 @@ def extract_doc(path: Path):
     if ext == ".pdf":
         import fitz
         text_parts = []
-        with fitz.open(path) as pdf:
-            page_count = len(pdf)
-            for i, page in enumerate(pdf):
-                txt = page.get_text("text").strip()
-                if txt: text_parts.append(f"[PDF page {i+1}]\n{txt}")
-                # Render pages with embedded images or almost no text (likely scans).
-                if i < 60 and (page.get_images(full=True) or len(txt) < 100):
-                    pix = page.get_pixmap(matrix=fitz.Matrix(1.0, 1.0), alpha=False)
-                    images.append(base64.b64encode(pix.tobytes("png")).decode())
-        if page_count > 60: notes.append("PDF exceeds 60 pages; only image-heavy/sparse-text pages in the first 60 were rendered for vision.")
+        with fitz.open(str(path)) as pdf:
+            page_count = pdf.page_count
+            for i in range(page_count):
+                # Load and consume each page while the parent document is open.
+                try:
+                    page = pdf.load_page(i)
+                    txt = page.get_text("text").strip()
+                    if txt:
+                        text_parts.append(f"[PDF page {i+1}]\n{txt}")
+                    if i < 60 and (page.get_images(full=True) or len(txt) < 100):
+                        pix = page.get_pixmap(matrix=fitz.Matrix(1.0, 1.0), alpha=False)
+                        images.append(base64.b64encode(pix.tobytes("png")).decode())
+                except Exception as page_exc:
+                    notes.append(f"PDF page {i+1} extraction/render failed: {type(page_exc).__name__}: {page_exc}")
+        if page_count > 60:
+            notes.append("PDF exceeds 60 pages; only image-heavy/sparse-text pages in the first 60 were rendered for vision.")
+        if not text_parts and not images:
+            notes.append("No readable text or renderable page images were extracted from this PDF.")
         return "\n\n".join(text_parts), images, notes
     if ext == ".docx":
         from docx import Document
@@ -349,9 +357,10 @@ function downloadHtml(){{let d='<!doctype html>'+document.documentElement.outerH
 </script></body></html>"""
 
 
-def make_sop_website(items, inventory, title):
+def make_sop_website(items, inventory, title, subject_summaries=None):
     """Create an editable, offline HTML SOP with one tab per detected subject."""
     groups = {}
+    subject_summaries = subject_summaries or {}
     for item in items:
         analysis = item.get("analysis", "")
         match = re.search(r"(?im)^\s*(?:\*\*)?topic(?:\*\*)?\s*:\s*(.+?)\s*$", analysis)
@@ -363,19 +372,35 @@ def make_sop_website(items, inventory, title):
         tab_id = f"subject-{idx}"
         tabs.append(f'<button class="tab" data-target="{tab_id}">{html.escape(topic)} <small>({len(docs)})</small></button>')
         articles = []
+        summary = subject_summaries.get(topic, {})
+        if summary.get("summary"):
+            articles.append(f'<div class="notice"><b>Subject synthesis (AI draft)</b><p>{html.escape(summary["summary"])}</p></div>')
+        elif summary.get("error"):
+            articles.append(f'<div class="notice"><b>Subject synthesis unavailable</b><p>{html.escape(summary["error"])}</p> Source analyses are shown below.</div>')
         for doc in docs:
             source = doc.get("path", "Unknown source")
-            articles.append(f'<article><h2>{html.escape(source)}</h2>'
-                f'<p class="source">Source: {html.escape(source)} · {html.escape(doc.get("analyzed_at", "date unavailable"))}</p>'
-                f'<pre contenteditable="false">{html.escape(doc.get("analysis", ""))}</pre></article>')
+            if doc.get("analysis"):
+                articles.append(f'<article><h2>{html.escape(source)}</h2>'
+                    f'<p class="source">Source: {html.escape(source)} · {html.escape(doc.get("analyzed_at", "date unavailable"))}</p>'
+                    f'<pre contenteditable="false">{html.escape(doc.get("analysis", ""))}</pre></article>')
         panels.append(f'<section class="panel" id="{tab_id}">{"".join(articles)}</section>')
 
     failed = [x for x in items if not x.get("analysis") or not x.get("complete", True) or x.get("error")]
-    not_analyzed = [x for x in inventory if str(x.get("status", "")).startswith("Not analyzed")]
+    not_analyzed = [x for x in inventory if str(x.get("status", "")).startswith(("Not analyzed", "Extraction failed", "Analysis failed"))]
     attention = [f'<li>{html.escape(x.get("path","Unknown"))}: {html.escape(x.get("error") or "Analysis missing or incomplete")}</li>' for x in failed]
     attention += [f'<li>{html.escape(x.get("path","Unknown"))}: {html.escape(x.get("status","Not analyzed"))}</li>' for x in not_analyzed]
     if not attention: attention = ["<li>No files flagged for attention.</li>"]
-    sources = [f'<li>{html.escape(x.get("path","Unknown"))} — {"Analyzed" if x.get("analysis") and x.get("complete",True) else "Needs review"}</li>' for x in items]
+    item_by_path = {x.get("path"): x for x in items}
+    sources = []
+    for entry in inventory:
+        path = entry.get("path", "Unknown")
+        record = item_by_path.get(path, {})
+        status = "Analyzed" if record.get("analysis") and record.get("complete", False) and not record.get("error") else "Needs review"
+        sources.append(f'<li>{html.escape(path)} — {status}</li>')
+    for path, record in item_by_path.items():
+        if path not in {x.get("path") for x in inventory}:
+            status = "Analyzed" if record.get("analysis") and record.get("complete", False) and not record.get("error") else "Needs review"
+            sources.append(f'<li>{html.escape(path)} — {status}</li>')
     if not tabs:
         tabs = ['<button class="tab" data-target="subject-empty">Overview</button>']
         panels = ['<section class="panel" id="subject-empty"><p>No completed analyses found.</p></section>']
@@ -490,7 +515,7 @@ class Studio(tk.Tk):
             except Exception as exc:
                 done[rel]={"path":rel,"sha256":digest,"analysis":"","notes":[],"error":f"{type(exc).__name__}: {exc}"}
                 self.events.put(("log",f"ERROR {rel}: {exc}"))
-            manifest={"root":str(self.root_dir),"updated":datetime.now().isoformat(),"items":done}
+            manifest={"root":str(self.root_dir),"updated":datetime.now().isoformat(),"items":done,"inventory":manifest.get("inventory",[])}
             manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
             self.events.put(("progress",i,len(self.files)))
             self.events.put(("log",f"Saved checkpoint: {rel}"))
@@ -503,6 +528,7 @@ class Studio(tk.Tk):
                 elif kind=="status":self.status.set(e[1])
                 elif kind=="total":self.progress.configure(maximum=max(1,e[1]),value=0)
                 elif kind=="progress":self.progress.configure(value=e[1])
+                elif kind=="final_progress":self.write(f"Finalization progress: {e[1]}/{e[2]} subjects")
                 elif kind=="finalize":
                     self.start_btn.configure(state="normal");self.stop_btn.configure(state="disabled")
                     self.status.set("Scan stopped/completed. Consolidating saved analyses…")
@@ -525,12 +551,50 @@ class Studio(tk.Tk):
         try:
             data=json.loads(manifest_path.read_text(encoding="utf-8"))
             items=list(data.get("items",{}).values())
-            successful=[x for x in items if x.get("analysis") and x.get("complete", True)]
+            successful=[x for x in items if x.get("analysis") and x.get("complete", False) and not x.get("error")]
             if not successful:
                 raise RuntimeError("No completed analyses are available yet.")
+            # Preserve the complete inventory on every checkpoint; older manifests may have lost it.
+            inventory=data.get("inventory",[])
+            if not inventory:
+                inventory=[{"path":x.get("path","Unknown"),"status":"Queued for analysis"} for x in successful]
+            groups={}
+            for item in successful:
+                match=re.search(r"(?im)^\\s*(?:\\*\\*)?topic(?:\\*\\*)?\\s*:\\s*(.+?)\\s*$",item.get("analysis",""))
+                topic=(match.group(1).strip(" *#") if match else Path(item.get("path","Unclassified")).stem) or "Unclassified"
+                groups.setdefault(topic,[]).append(item)
+            checkpoint=self.work_dir/"subject_summaries.json"
+            try: summaries=json.loads(checkpoint.read_text(encoding="utf-8")) if checkpoint.exists() else {}
+            except Exception: summaries={}
+            total=len(groups)
+            for index,(topic,docs) in enumerate(sorted(groups.items(),key=lambda x:x[0].casefold()),1):
+                cached=summaries.get(topic,{})
+                source_hash=hashlib.sha256("\\n".join(x.get("sha256","") for x in docs).encode()).hexdigest()
+                if cached.get("source_hash")==source_hash and (cached.get("summary") or cached.get("error")):
+                    self.events.put(("log",f"FINALIZE SKIP saved subject: {topic}"))
+                    continue
+                self.events.put(("status",f"Finalizing subject {index}/{total}: {topic}"))
+                source_text="\\n\\n".join(f"SOURCE: {x.get('path','Unknown')}\\n{x.get('analysis','')[:9000]}" for x in docs)
+                prompt=("Create a concise, structured SOP section for this subject using ONLY the supplied source analyses. "
+                    "Preserve each distinct workflow and original step order. Do not merge incompatible processes. "
+                    "State prerequisites, roles, steps, decisions/exceptions, outcomes and unresolved questions only when documented. "
+                    "Mark missing details [Not documented] and ambiguity [Clarification required]. Cite source paths beside every procedure. "
+                    "Do not reproduce credentials or secrets. Output Markdown, not HTML.\\n\\n"+source_text)
+                try:
+                    summary=call_model(prompt,timeout=240)
+                    if not summary:
+                        raise RuntimeError("The model returned an empty subject synthesis.")
+                    summaries[topic]={"source_hash":source_hash,"summary":summary,"error":"","updated":datetime.now().isoformat()}
+                    self.events.put(("log",f"Saved subject synthesis: {topic}"))
+                except Exception as exc:
+                    summaries[topic]={"source_hash":source_hash,"summary":"","error":f"{type(exc).__name__}: {exc}","updated":datetime.now().isoformat()}
+                    self.events.put(("log",f"Subject synthesis failed; retaining source analyses for {topic}: {exc}"))
+                checkpoint.write_text(json.dumps(summaries,ensure_ascii=False,indent=2),encoding="utf-8")
+                out=self.work_dir/"Consolidated_IT_SOP.html"
+                out.write_text(make_sop_website(items,inventory,"IT Operations — Consolidated SOP & Knowledge Manual",summaries),encoding="utf-8")
+                self.events.put(("final_progress",index,total))
             out=self.work_dir/"Consolidated_IT_SOP.html"
-            out.write_text(make_sop_website(items,data.get("inventory",[]),
-                "IT Operations — Consolidated SOP & Knowledge Manual"),encoding="utf-8")
+            out.write_text(make_sop_website(items,inventory,"IT Operations — Consolidated SOP & Knowledge Manual",summaries),encoding="utf-8")
             self.events.put(("done",str(out),len(successful),len(items)))
         except Exception as exc:
             self.events.put(("final_error",str(exc)))
