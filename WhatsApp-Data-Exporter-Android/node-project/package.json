@@ -1,0 +1,17 @@
+{
+  "name": "whatsapp-data-exporter-android-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "On-device Baileys runtime for the Android WhatsApp Data Exporter",
+  "main": "main.js",
+  "engines": {
+    "node": ">=18.20.4"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "6.7.22",
+    "exceljs": "4.4.0",
+    "express": "4.21.2",
+    "pino": "9.6.0",
+    "qrcode": "1.5.4"
+  }
+}
