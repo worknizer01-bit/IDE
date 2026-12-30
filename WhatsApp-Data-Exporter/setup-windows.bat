@@ -4,11 +4,11 @@ cd /d "%~dp0"
 if not exist "runtime\node\node.exe" (
   echo Downloading portable Node.js 22 for Windows...
   if not exist runtime mkdir runtime
-  curl.exe -fL "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip" -o runtime\node.zip
+  curl.exe -fL "https://nodejs.org/dist/v22.18.0/node-v22.18.0-win-x64.zip" -o runtime\node.zip
   if errorlevel 1 exit /b 1
   tar.exe -xf runtime\node.zip -C runtime
   if errorlevel 1 exit /b 1
-  ren runtime\node-v22.14.0-win-x64 node
+  ren runtime\node-v22.18.0-win-x64 node
   del runtime\node.zip
 )
 if not exist "runtime\python\python.exe" (
