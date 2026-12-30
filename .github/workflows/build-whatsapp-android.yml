@@ -56,12 +56,121 @@ jobs:
           from pathlib import Path
           p = Path("WhatsAppExporter/android/gradle.properties")
           s = p.read_text()
-          lines = [line for line in s.splitlines() if not line.strip().startswith("reactNativeArchitectures=")]
-          lines.append("reactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64")
+          keys = {
+              "reactNativeArchitectures": "armeabi-v7a,arm64-v8a,x86_64",
+              "android.useAndroidX": "true",
+              "hermesEnabled": "true",
+          }
+          lines = [line for line in s.splitlines()
+                   if not any(line.strip().startswith(key + "=") for key in keys)]
+          lines.extend(f"{key}={value}" for key, value in keys.items())
           p.write_text("\\n".join(lines) + "\\n")
-          print("Configured Android ABIs: armeabi-v7a, arm64-v8a, x86_64 (x86 excluded).")
+          print("Configured AndroidX, Hermes, and supported ABIs.")
           PY
-          grep -n "reactNativeArchitectures" WhatsAppExporter/android/gradle.properties
+          grep -nE "^(reactNativeArchitectures|android.useAndroidX|hermesEnabled)=" WhatsAppExporter/android/gradle.properties
+          test "$(grep -c '^android.useAndroidX=true
+
+      - name: Add app shell and embedded Node service
+        run: |
+          cp WhatsApp-Data-Exporter-Android/App.js WhatsAppExporter/App.js
+          cp WhatsApp-Data-Exporter-Android/metro.config.js WhatsAppExporter/metro.config.js
+          mkdir -p WhatsAppExporter/nodejs-assets/nodejs-project
+          cp WhatsApp-Data-Exporter-Android/node-project/* WhatsAppExporter/nodejs-assets/nodejs-project/
+          cd WhatsAppExporter/nodejs-assets/nodejs-project
+          npm install --omit=dev --no-audit --no-fund
+          cd ../..
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          if "android.permission.INTERNET" not in s:
+              s = s.replace("<manifest", '<manifest')
+              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+          s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+          p.write_text(s)
+          PY
+
+      - name: Normalize React Native Hermes Gradle property
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("WhatsAppExporter/android/app/build.gradle")
+          source = gradle.read_text()
+          if "hermesEnabled.toBoolean()" not in source:
+              raise SystemExit("Expected React Native Hermes dependency condition was not found.")
+          if "def hermesEnabled" not in source:
+              marker = "dependencies {"
+              if marker not in source:
+                  raise SystemExit("Could not locate dependencies block in app/build.gradle.")
+              declaration = 'def hermesEnabled = (project.findProperty("hermesEnabled") ?: "true").toString()'
+              source = source.replace(marker, declaration + chr(10) + chr(10) + marker, 1)
+              gradle.write_text(source)
+          props = Path("WhatsAppExporter/android/gradle.properties")
+          lines = [line for line in props.read_text().splitlines() if not line.strip().startswith("hermesEnabled=")]
+          lines.append("hermesEnabled=true")
+          props.write_text(chr(10).join(lines) + chr(10))
+          print("Hermes Gradle property explicitly defined and enabled.")
+          PY
+          grep -n "hermesEnabled" WhatsAppExporter/android/app/build.gradle WhatsAppExporter/android/gradle.properties
+
+      - name: Replace embedded Node 18 with Node 24 mobile runtime
+        run: |
+          set -euxo pipefail
+          ARCHIVE="$RUNNER_TEMP/nodejs-mobile-android-lite-24.22.1-0.zip"
+          EXTRACT="$RUNNER_TEMP/nodejs-mobile-node24"
+          curl -fL --retry 3 "https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-android-lite-24.22.1-0.zip" -o "$ARCHIVE"
+          mkdir -p "$EXTRACT"
+          unzip -q "$ARCHIVE" -d "$EXTRACT"
+          PLUGIN="$GITHUB_WORKSPACE/WhatsAppExporter/node_modules/nodejs-mobile-react-native/android"
+          echo "Runtime archive layout:"
+          unzip -Z1 "$ARCHIVE" | head -80
+          HEADER="$(find "$EXTRACT" -type f -name node.h -print -quit)"
+          test -n "$HEADER"
+          HEADER_DIR="$(dirname "$HEADER")"
+          mkdir -p "$PLUGIN/libnode/include/node"
+          cp -a "$HEADER_DIR/." "$PLUGIN/libnode/include/node/"
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            LIB="$(find "$EXTRACT" -type f -path "*/$ABI/libnode.so" -print -quit)"
+            if [ -n "$LIB" ]; then
+              mkdir -p "$PLUGIN/libnode/bin/$ABI"
+              cp "$LIB" "$PLUGIN/libnode/bin/$ABI/libnode.so"
+              echo "Installed Node 24 libnode for $ABI"
+            else
+              echo "Node 24 archive has no $ABI library; app ABI filters must exclude it."
+            fi
+          done
+          test -f "$PLUGIN/libnode/bin/arm64-v8a/libnode.so"
+          echo "Embedded runtime replacement prepared."
+
+      - name: Align nodejs-mobile Gradle version check with Node 24
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("WhatsAppExporter/node_modules/nodejs-mobile-react-native/android/build.gradle")
+          s = p.read_text()
+          old = "def _nodeVersionRequired = 18"
+          if s.count(old) != 1:
+              raise SystemExit("Could not find the expected nodejs-mobile Node 18 version guard; refusing an unsafe patch.")
+          p.write_text(s.replace(old, "def _nodeVersionRequired = 24", 1))
+          print("Updated nodejs-mobile Gradle host-version check from Node 18 to Node 24.")
+          PY
+          grep -n "_nodeVersionRequired" WhatsAppExporter/node_modules/nodejs-mobile-react-native/android/build.gradle
+
+      - name: Build debug APK
+        working-directory: WhatsAppExporter/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatsapp-data-exporter-android-debug
+          path: WhatsAppExporter/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+ WhatsAppExporter/android/gradle.properties)" -eq 1
 
       - name: Add app shell and embedded Node service
         run: |
