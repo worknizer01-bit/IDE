@@ -83,6 +83,30 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Normalize React Native Hermes Gradle property
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          gradle = Path("WhatsAppExporter/android/app/build.gradle")
+          source = gradle.read_text()
+          if "hermesEnabled.toBoolean()" not in source:
+              raise SystemExit("Expected React Native Hermes dependency condition was not found.")
+          if not re.search(r"(?m)^\\s*def\\s+hermesEnabled\\s*=", source):
+              match = re.search(r"(?m)^dependencies\\s*\\{", source)
+              if not match:
+                  raise SystemExit("Could not locate dependencies block in app/build.gradle.")
+              source = source[:match.start()] + 'def hermesEnabled = (project.findProperty("hermesEnabled") ?: "true").toString()\\n\\n' + source[match.start():]
+              gradle.write_text(source)
+          props = Path("WhatsAppExporter/android/gradle.properties")
+          lines = [line for line in props.read_text().splitlines() if not line.strip().startswith("hermesEnabled=")]
+          lines.append("hermesEnabled=true")
+          props.write_text("\\n".join(lines) + "\\n")
+          print("Hermes Gradle property explicitly defined and enabled.")
+          PY
+          grep -n "hermesEnabled" WhatsAppExporter/android/app/build.gradle WhatsAppExporter/android/gradle.properties
+
       - name: Replace embedded Node 18 with Node 24 mobile runtime
         run: |
           set -euxo pipefail
