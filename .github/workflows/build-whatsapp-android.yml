@@ -64,7 +64,7 @@ jobs:
           lines = [line for line in s.splitlines()
                    if not any(line.strip().startswith(key + "=") for key in keys)]
           lines.extend(f"{key}={value}" for key, value in keys.items())
-          p.write_text("\\n".join(lines) + "\\n")
+          p.write_text("\n".join(lines) + "\n")
           print("Configured AndroidX, Hermes, and supported ABIs.")
           PY
           grep -nE "^(reactNativeArchitectures|android.useAndroidX|hermesEnabled)=" WhatsAppExporter/android/gradle.properties
