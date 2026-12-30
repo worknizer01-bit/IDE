@@ -58,7 +58,7 @@ async function connect() {
 }
 function python(payload) {
   return new Promise((resolve,reject)=>{
-    const exe=process.env.PYTHON||(process.platform==="win32"?"py":"python3");
+    const bundled=path.join(ROOT,"runtime","python","python.exe");\n    const exe=process.env.PYTHON||(fs.existsSync(bundled)?bundled:(process.platform==="win32"?"py":"python3"));
     const child=spawn(exe,[path.join(ROOT,"exporter.py")],{cwd:ROOT,windowsHide:true});
     let out="",err="";child.stdout.on("data",d=>out+=d);child.stderr.on("data",d=>err+=d);
     child.on("error",reject);child.on("close",code=>code===0?resolve(out.trim()):reject(Error(err||"Python failed: "+code)));
