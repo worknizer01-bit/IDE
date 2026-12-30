@@ -17,10 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Node.js 18 for nodejs-mobile
+      - name: Set up Node.js 22 for Android build
         uses: actions/setup-node@v4
         with:
-          node-version: "18.20.4"
+          node-version: "22.18.0"
 
       - name: Verify build toolchain
         run: |
@@ -68,6 +68,35 @@ jobs:
           s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
           p.write_text(s)
           PY
+
+      - name: Replace embedded Node 18 with Node 24 mobile runtime
+        run: |
+          set -euxo pipefail
+          ARCHIVE="$RUNNER_TEMP/nodejs-mobile-android-lite-24.22.1-0.zip"
+          EXTRACT="$RUNNER_TEMP/nodejs-mobile-node24"
+          curl -fL --retry 3 "https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-android-lite-24.22.1-0.zip" -o "$ARCHIVE"
+          mkdir -p "$EXTRACT"
+          unzip -q "$ARCHIVE" -d "$EXTRACT"
+          PLUGIN="$GITHUB_WORKSPACE/WhatsAppExporter/node_modules/nodejs-mobile-react-native/android"
+          echo "Runtime archive layout:"
+          unzip -Z1 "$ARCHIVE" | head -80
+          HEADER="$(find "$EXTRACT" -type f -name node.h -print -quit)"
+          test -n "$HEADER"
+          HEADER_DIR="$(dirname "$HEADER")"
+          mkdir -p "$PLUGIN/libnode/include/node"
+          cp -a "$HEADER_DIR/." "$PLUGIN/libnode/include/node/"
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            LIB="$(find "$EXTRACT" -type f -path "*/$ABI/libnode.so" -print -quit)"
+            if [ -n "$LIB" ]; then
+              mkdir -p "$PLUGIN/libnode/bin/$ABI"
+              cp "$LIB" "$PLUGIN/libnode/bin/$ABI/libnode.so"
+              echo "Installed Node 24 libnode for $ABI"
+            else
+              echo "Node 24 archive has no $ABI library; app ABI filters must exclude it."
+            fi
+          done
+          test -f "$PLUGIN/libnode/bin/arm64-v8a/libnode.so"
+          echo "Embedded runtime replacement prepared."
 
       - name: Build debug APK
         working-directory: WhatsAppExporter/android
