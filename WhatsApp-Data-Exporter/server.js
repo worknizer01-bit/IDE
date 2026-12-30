@@ -11,7 +11,7 @@ const app = express(), ROOT = __dirname, HOST = "127.0.0.1", PORT = Number(proce
 const LOCAL = path.join(ROOT, ".local"), AUTH = path.join(LOCAL, "auth"), EXPORTS = path.join(ROOT, "exports");
 fs.mkdirSync(LOCAL, {recursive:true}); fs.mkdirSync(EXPORTS, {recursive:true});
 app.use(express.json({limit:"2mb"})); app.use(express.static(path.join(ROOT,"public")));
-let sock=null, qrData=null, connection="disconnected", lastError=null;
+let sock=null, qrData=null, connection="disconnected", lastError=null, manualStop=false;
 const chats=new Map(), messages=new Map(), contacts=new Map();
 function phoneOf(jid="") {
   if (!jid || jid.endsWith("@g.us") || jid.includes("@lid")) return "";
@@ -33,9 +33,9 @@ function addMessage(m) {
 }
 async function connect() {
   if(sock && (connection==="connecting"||connection==="connected"))return;
-  connection="connecting";qrData=null;lastError=null;
+  manualStop=false;connection="connecting";qrData=null;lastError=null;
   const auth=await useMultiFileAuthState(AUTH), latest=await fetchLatestBaileysVersion();
-  sock=makeWASocket({version:latest.version,auth:auth.state,logger:pino({level:"silent"}),printQRInTerminal:false,browser:["Local WhatsApp Data Exporter","Chrome","1.0"]});
+  sock=makeWASocket({version:latest.version,auth:auth.state,logger:pino({level:"silent"}),printQRInTerminal:false,browser:["Local WhatsApp Data Exporter","Chrome","1.0"],syncFullHistory:true});
   sock.ev.on("creds.update",auth.saveCreds);
   sock.ev.on("connection.update",async u=>{
     if(u.qr)qrData=await QRCode.toDataURL(u.qr);
@@ -43,7 +43,7 @@ async function connect() {
     if(u.connection==="close"){
       connection="disconnected";lastError=u.lastDisconnect?.error?.message||"Connection closed";
       const code=u.lastDisconnect?.error?.output?.statusCode;
-      if(code!==DisconnectReason.loggedOut)setTimeout(()=>connect().catch(e=>lastError=e.message),2500);
+      if(!manualStop&&code!==DisconnectReason.loggedOut)setTimeout(()=>connect().catch(e=>lastError=e.message),2500);
     }
   });
   sock.ev.on("chats.upsert",items=>items.forEach(c=>chats.set(c.id,{jid:c.id,name:c.name||c.subject||c.id,isGroup:c.id.endsWith("@g.us")})));
@@ -67,8 +67,8 @@ function python(payload) {
 }
 app.get("/api/status",(_,r)=>r.json({connection,qr:qrData,lastError,chatCount:chats.size,capturedMessages:messages.size}));
 app.post("/api/connect",async(_,r)=>{try{await connect();r.json({ok:true});}catch(e){lastError=e.message;connection="disconnected";r.status(500).json({error:e.message});}});
-app.post("/api/disconnect",async(_,r)=>{try{if(sock)await sock.logout();}catch(e){}sock=null;connection="disconnected";qrData=null;r.json({ok:true});});
-app.post("/api/session/delete",async(_,r)=>{try{if(sock)sock.end(undefined);}catch(e){}sock=null;connection="disconnected";qrData=null;fs.rmSync(AUTH,{recursive:true,force:true});r.json({ok:true});});
+app.post("/api/disconnect",async(_,r)=>{manualStop=true;try{if(sock)await sock.logout();}catch(e){}sock=null;connection="disconnected";qrData=null;r.json({ok:true});});
+app.post("/api/session/delete",async(_,r)=>{manualStop=true;try{if(sock)sock.end(undefined);}catch(e){}sock=null;connection="disconnected";qrData=null;fs.rmSync(AUTH,{recursive:true,force:true});r.json({ok:true});});
 app.get("/api/chats",(_,r)=>r.json([...chats.values()].map(c=>({jid:c.jid,name:c.name||c.jid,isGroup:!!c.isGroup||c.jid.endsWith("@g.us")}))));
 app.post("/api/export/numbers",async(_,r)=>{
   try{
