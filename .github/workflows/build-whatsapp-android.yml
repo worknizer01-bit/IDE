@@ -20,7 +20,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: npm
 
       - uses: actions/setup-java@v4
         with:
@@ -32,6 +31,7 @@ jobs:
       - name: Install Android SDK components
         run: |
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
 
       - name: Generate React Native Android project
         run: |
@@ -43,6 +43,7 @@ jobs:
       - name: Add app shell and embedded Node service
         run: |
           cp WhatsApp-Data-Exporter-Android/App.js WhatsAppExporter/App.js
+          cp WhatsApp-Data-Exporter-Android/metro.config.js WhatsAppExporter/metro.config.js
           mkdir -p WhatsAppExporter/nodejs-assets/nodejs-project
           cp WhatsApp-Data-Exporter-Android/node-project/* WhatsAppExporter/nodejs-assets/nodejs-project/
           cd WhatsAppExporter/nodejs-assets/nodejs-project
