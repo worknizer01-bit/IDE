@@ -159,6 +159,24 @@ jobs:
           PY
           grep -n "_nodeVersionRequired" WhatsAppExporter/node_modules/nodejs-mobile-react-native/android/build.gradle
 
+      - name: Compile embedded Node 24 with C++20
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("WhatsAppExporter/node_modules/nodejs-mobile-react-native/android/build.gradle")
+          s = p.read_text()
+          old = '                cppFlags ""'
+          new = '                cppFlags "-std=c++20"'
+          if s.count(old) == 1:
+              s = s.replace(old, new, 1)
+              p.write_text(s)
+          elif s.count(new) != 1:
+              raise SystemExit("Could not safely identify the nodejs-mobile CMake cppFlags setting.")
+          print("Configured nodejs-mobile native compilation with C++20.")
+          PY
+          grep -n 'cppFlags "-std=c++20"' WhatsAppExporter/node_modules/nodejs-mobile-react-native/android/build.gradle
+
       - name: Build debug APK
         working-directory: WhatsAppExporter/android
         run: ./gradlew --no-daemon assembleDebug
