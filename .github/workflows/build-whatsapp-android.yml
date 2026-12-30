@@ -49,6 +49,20 @@ jobs:
           npm install --no-audit --no-fund
           npm install --no-audit --no-fund nodejs-mobile-react-native@18.20.4 react-native-webview@13.12.5
 
+      - name: Restrict Android ABIs to nodejs-mobile supported architectures
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("WhatsAppExporter/android/gradle.properties")
+          s = p.read_text()
+          lines = [line for line in s.splitlines() if not line.strip().startswith("reactNativeArchitectures=")]
+          lines.append("reactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64")
+          p.write_text("\\n".join(lines) + "\\n")
+          print("Configured Android ABIs: armeabi-v7a, arm64-v8a, x86_64 (x86 excluded).")
+          PY
+          grep -n "reactNativeArchitectures" WhatsAppExporter/android/gradle.properties
+
       - name: Add app shell and embedded Node service
         run: |
           cp WhatsApp-Data-Exporter-Android/App.js WhatsAppExporter/App.js
