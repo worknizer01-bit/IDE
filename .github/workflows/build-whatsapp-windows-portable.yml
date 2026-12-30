@@ -1,0 +1,106 @@
+name: Build WhatsApp Data Exporter — Portable Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "WhatsApp-Data-Exporter/**"
+      - ".github/workflows/build-whatsapp-windows-portable.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Prepare portable app folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $source = Join-Path $env:GITHUB_WORKSPACE "WhatsApp-Data-Exporter"
+          $stage = Join-Path $env:RUNNER_TEMP "WhatsApp-Data-Exporter-Windows-Portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "$source\*" $stage -Recurse -Force
+          Remove-Item (Join-Path $stage "runtime") -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $stage "node_modules") -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $stage ".local") -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item (Join-Path $stage "exports") -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage "runtime\node") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage "runtime\python") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stage "exports") | Out-Null
+          "STAGE=$stage" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Download portable Node.js
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Join-Path $env:RUNNER_TEMP "node.zip"
+          Invoke-WebRequest "https://nodejs.org/dist/v22.18.0/node-v22.18.0-win-x64.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "node-unpack") -Force
+          Copy-Item (Join-Path $env:RUNNER_TEMP "node-unpack\node-v22.18.0-win-x64\*") (Join-Path $env:STAGE "runtime\node") -Recurse -Force
+
+      - name: Download portable Python and install packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pyZip = Join-Path $env:RUNNER_TEMP "python-embed.zip"
+          Invoke-WebRequest "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip" -OutFile $pyZip
+          Expand-Archive $pyZip -DestinationPath (Join-Path $env:STAGE "runtime\python") -Force
+          $pth = Join-Path $env:STAGE "runtime\python\python312._pth"
+          Add-Content $pth "Lib\site-packages"
+          Add-Content $pth "import site"
+          New-Item -ItemType Directory -Force -Path (Join-Path $env:STAGE "runtime\python\Lib\site-packages") | Out-Null
+          $pip = Join-Path $env:RUNNER_TEMP "get-pip.py"
+          Invoke-WebRequest "https://bootstrap.pypa.io/get-pip.py" -OutFile $pip
+          & (Join-Path $env:STAGE "runtime\python\python.exe") $pip --no-warn-script-location
+          if ($LASTEXITCODE -ne 0) { throw "pip bootstrap failed" }
+          & (Join-Path $env:STAGE "runtime\python\python.exe") -m pip install --no-warn-script-location -r (Join-Path $env:STAGE "requirements.txt")
+          if ($LASTEXITCODE -ne 0) { throw "Python requirements installation failed" }
+
+      - name: Install Node dependencies and validate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:PATH = (Join-Path $env:STAGE "runtime\node") + ";" + $env:PATH
+          Push-Location $env:STAGE
+          try {
+            & (Join-Path $env:STAGE "runtime\node\npm.cmd") install --omit=dev --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "npm dependency installation failed" }
+            & (Join-Path $env:STAGE "runtime\node\node.exe") --check server.js
+            if ($LASTEXITCODE -ne 0) { throw "Node syntax check failed" }
+            & (Join-Path $env:STAGE "runtime\python\python.exe") -m py_compile exporter.py
+            if ($LASTEXITCODE -ne 0) { throw "Python syntax check failed" }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Verify private data is absent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($path in @(".local\auth", ".env")) {
+            if (Test-Path (Join-Path $env:STAGE $path)) { throw "Private path found in package: $path" }
+          }
+          if (-not (Test-Path (Join-Path $env:STAGE "runtime\node\node.exe"))) { throw "Node runtime missing" }
+          if (-not (Test-Path (Join-Path $env:STAGE "runtime\python\python.exe"))) { throw "Python runtime missing" }
+
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Join-Path $env:RUNNER_TEMP "WhatsApp-Data-Exporter-Windows-Portable.zip"
+          Compress-Archive -Path (Join-Path $env:STAGE "*") -DestinationPath $zip -Force
+          "PORTABLE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: WhatsApp-Data-Exporter-Windows-Portable
+          path: ${{ env.PORTABLE_ZIP }}
+          if-no-files-found: error
+          retention-days: 30
