@@ -5,7 +5,7 @@
   "description": "On-device Baileys runtime for the Android WhatsApp Data Exporter",
   "main": "main.js",
   "engines": {
-    "node": ">=18.20.4"
+    "node": ">=20.0.0"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "6.7.22",
