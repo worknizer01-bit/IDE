@@ -1,0 +1,72 @@
+name: Build WhatsApp Data Exporter Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "WhatsApp-Data-Exporter-Android/**"
+      - ".github/workflows/build-whatsapp-android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;26.1.10909125" "cmake;3.22.1"
+
+      - name: Generate React Native Android project
+        run: |
+          npx --yes @react-native-community/cli@15.1.3 init WhatsAppExporter --version 0.76.5 --skip-install --skip-git-init
+          cd WhatsAppExporter
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund nodejs-mobile-react-native@18.20.4 react-native-webview@13.12.5
+
+      - name: Add app shell and embedded Node service
+        run: |
+          cp WhatsApp-Data-Exporter-Android/App.js WhatsAppExporter/App.js
+          mkdir -p WhatsAppExporter/nodejs-assets/nodejs-project
+          cp WhatsApp-Data-Exporter-Android/node-project/* WhatsAppExporter/nodejs-assets/nodejs-project/
+          cd WhatsAppExporter/nodejs-assets/nodejs-project
+          npm install --omit=dev --no-audit --no-fund
+          cd ../..
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          if "android.permission.INTERNET" not in s:
+              s = s.replace("<manifest", '<manifest')
+              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+          s = s.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+          p.write_text(s)
+          PY
+
+      - name: Build debug APK
+        working-directory: WhatsAppExporter/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatsapp-data-exporter-android-debug
+          path: WhatsAppExporter/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
