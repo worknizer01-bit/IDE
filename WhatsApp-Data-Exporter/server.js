@@ -15,7 +15,7 @@ let sock=null, qrData=null, connection="disconnected", lastError=null;
 const chats=new Map(), messages=new Map(), contacts=new Map();
 function phoneOf(jid="") {
   if (!jid || jid.endsWith("@g.us") || jid.includes("@lid")) return "";
-  const n=jid.split("@")[0].split(":")[0]; return /^\\d+$/.test(n) ? "+"+n : "";
+  const n=jid.split("@")[0].split(":")[0]; return /^\d+$/.test(n) ? "+"+n : "";
 }
 function messageText(m) {
   const x=m.message||{};
