@@ -1,0 +1,28 @@
+name: WhatsApp Data Exporter checks
+on:
+  push:
+    paths:
+      - "WhatsApp-Data-Exporter/**"
+      - ".github/workflows/whatsapp-data-exporter.yml"
+  pull_request:
+    paths:
+      - "WhatsApp-Data-Exporter/**"
+      - ".github/workflows/whatsapp-data-exporter.yml"
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: WhatsApp-Data-Exporter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm install --ignore-scripts
+      - run: npm run check
+      - run: python -m pip install -r requirements.txt
+      - run: python -m py_compile exporter.py
