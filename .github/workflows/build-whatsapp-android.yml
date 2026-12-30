@@ -106,21 +106,10 @@ jobs:
           import re
           p = Path("WhatsAppExporter/node_modules/nodejs-mobile-react-native/android/build.gradle")
           s = p.read_text()
-          updated, count = re.subn(r'(?m)^def _nodeVersionRequired = 18\\s*
-        working-directory: WhatsAppExporter/android
-        run: ./gradlew --no-daemon assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: whatsapp-data-exporter-android-debug
-          path: WhatsAppExporter/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-, 'def _nodeVersionRequired = 24', s, count=1)
-          if count != 1:
+          old = "def _nodeVersionRequired = 18"
+          if s.count(old) != 1:
               raise SystemExit("Could not find the expected nodejs-mobile Node 18 version guard; refusing an unsafe patch.")
-          p.write_text(updated)
+          p.write_text(s.replace(old, "def _nodeVersionRequired = 24", 1))
           print("Updated nodejs-mobile Gradle host-version check from Node 18 to Node 24.")
           PY
           grep -n "_nodeVersionRequired" WhatsAppExporter/node_modules/nodejs-mobile-react-native/android/build.gradle
